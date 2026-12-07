@@ -227,10 +227,12 @@ def _start_attempt(pk: int | None, attempts: dict[int, _Attempt], *, pending, qu
                 # These connections belong to this job process, not its worker.
                 try:
                     connections.close_all()
-                except Exception:
-                    pass
-                # Do not run inherited exit handlers or resend the worker's buffers.
-                os._exit(status)
+                except Exception as exc:
+                    reporting._warn_connection_cleanup(pk, type(exc).__name__)
+                finally:
+                    # Cleanup and reporting failures must not replace the job result.
+                    # Do not run inherited exit handlers or resend the worker's buffers.
+                    os._exit(status)
     if write_fd is not None:
         os.close(write_fd)
     attempts[attempt_pid] = _Attempt(

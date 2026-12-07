@@ -18,6 +18,8 @@
   This fixes jobs waiting indefinitely after PostgreSQL closes a worker's connection (#450).
 - Job and maintenance processes close their database connections before normal exit.
   PostgreSQL no longer counts those normal completions as abandoned sessions (#449).
+  A cleanup failure attempts one warning within the existing report-delivery time limit.
+  Cleanup and reporting failures do not change the job result. Successful cleanup adds no reporting wait.
 - A job-selection statement timeout produces a warning and keeps the normal retry wait.
   Explicit query cancellation and connection failures remain errors (GV #11409).
 

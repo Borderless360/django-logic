@@ -105,6 +105,10 @@ the limit above the longest provider request of the worker's jobs.
 
 The worker replaces unusable connections after database errors and tries again.
 Job processes close their own connections when they finish normally.
+If closing a connection fails, the process attempts one warning through the configured logger.
+It waits at most two seconds for that warning, then exits with the original job result.
+The warning names the job and exception type without including connection error details.
+The library makes no database query to report this warning. Application logging handlers still control their own work.
 A repeated `could not start an attempt` or `could not start maintenance` error
 can mean the database remains unavailable, even when the worker process is alive.
 Alert on those repeated errors and check database availability and connection limits.

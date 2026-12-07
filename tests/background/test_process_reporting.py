@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from django.core.exceptions import ImproperlyConfigured
+from django.db import connections
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
 
 from django_logic import conf
@@ -251,6 +252,119 @@ class ProcessReportingTests(TransactionTestCase):
                 _, attempt = self._start(pk=1)
                 self._wait()
                 self.assertEqual(attempt.exit_code, 0)
+        self.record.assert_not_called()
+
+    def _start_with_cleanup_failure(self, *, body=_report, pk=1):
+        worker_pid = os.getpid()
+        close = connections.close_all
+
+        def close_then_fail():
+            close()
+            if os.getpid() != worker_pid:
+                raise RuntimeError('Private connection details must not appear in the warning.')
+
+        with patch.object(connections, 'close_all', side_effect=close_then_fail):
+            return self._start(pk=pk, body=body)
+
+    def test_cleanup_failure_warns_and_preserves_success_and_failure_results(self):
+        destination = Path(_directory) / 'cleanup.log'
+        handler = logging.FileHandler(destination)
+        handler.setFormatter(logging.Formatter('%(levelname)s %(message)s'))
+        logger.addHandler(handler)
+        self.addCleanup(handler.close)
+        self.addCleanup(logger.removeHandler, handler)
+        for body, status in ((_report, 0), (_raise_after_report, 1)):
+            with self.subTest(status=status):
+                _, attempt = self._start_with_cleanup_failure(body=body)
+                self._wait()
+                self.assertEqual(attempt.exit_code, status)
+        warnings = [line for line in destination.read_text().splitlines()
+                    if 'could not close its database connections' in line]
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(all(line.startswith('WARNING ') for line in warnings))
+        self.assertTrue(all('RuntimeError' in line and 'job=1' in line for line in warnings))
+        self.assertNotIn('Private connection details', destination.read_text())
+        self.record.assert_called_once()
+
+    def test_cleanup_warning_identifies_maintenance(self):
+        destination = Path(_directory) / 'cleanup.log'
+        handler = logging.FileHandler(destination)
+        logger.addHandler(handler)
+        self.addCleanup(handler.close)
+        self.addCleanup(logger.removeHandler, handler)
+        _, attempt = self._start_with_cleanup_failure(pk=None)
+        self._wait()
+        self.assertEqual(attempt.exit_code, 0)
+        self.assertIn('job=maintenance', destination.read_text())
+        self.record.assert_not_called()
+
+    def test_cleanup_warning_with_a_blocked_handler_does_not_prevent_exit(self):
+        destination = Path(_directory) / 'warning_started'
+        private_lock = threading.Lock()
+
+        class BlockedHandler(logging.Handler):
+            def emit(self, record):
+                if 'could not close its database connections' in record.getMessage():
+                    destination.write_text('started')
+                    with private_lock:
+                        pass
+
+        handler = BlockedHandler()
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+        with private_lock:
+            started = time.monotonic()
+            _, attempt = self._start_with_cleanup_failure()
+            self._wait()
+        self.assertTrue(destination.exists())
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(attempt.exit_code, 0)
+        self.record.assert_not_called()
+
+    def test_cleanup_warning_with_a_failed_handler_preserves_the_job_result(self):
+        destination = Path(_directory) / 'warning_started'
+
+        class FailedHandler(logging.Handler):
+            def emit(self, record):
+                if 'could not close its database connections' in record.getMessage():
+                    destination.write_text('started')
+                    raise RuntimeError('The log destination failed.')
+
+        handler = FailedHandler()
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+        for body, status in ((_report, 0), (_raise_after_report, 1)):
+            with self.subTest(status=status):
+                destination.unlink(missing_ok=True)
+                _, attempt = self._start_with_cleanup_failure(body=body)
+                self._wait()
+                self.assertTrue(destination.exists())
+                self.assertEqual(attempt.exit_code, status)
+        self.record.assert_called_once()
+
+    def test_cleanup_reporting_failure_preserves_the_job_result(self):
+        for body, status in ((_report, 0), (_raise_after_report, 1)):
+            with self.subTest(status=status), patch.object(
+                reporting, '_warn_connection_cleanup', side_effect=SystemExit(27),
+            ):
+                _, attempt = self._start_with_cleanup_failure(body=body)
+                self._wait()
+                self.assertEqual(attempt.exit_code, status)
+        self.record.assert_called_once()
+
+    @override_settings(DJANGO_LOGIC=dl_settings())
+    def test_successful_cleanup_starts_no_report_thread(self):
+        destination = Path(_directory) / 'unexpected_thread'
+
+        def unexpected_thread(*args, **kwargs):
+            destination.write_text('started')
+            raise AssertionError('Successful cleanup must not start a report thread.')
+
+        with patch.object(reporting.threading, 'Thread', side_effect=unexpected_thread):
+            _, attempt = self._start()
+            self._wait()
+        self.assertFalse(destination.exists())
+        self.assertEqual(attempt.exit_code, 0)
         self.record.assert_not_called()
 
     @override_settings(DJANGO_LOGIC=_finish_settings('slow_finish'))
