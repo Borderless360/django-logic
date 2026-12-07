@@ -1,10 +1,16 @@
 from django.db import migrations, models
 
 
+def limit_lock_wait(apps, schema_editor):
+    if schema_editor.connection.vendor == 'postgresql':
+        schema_editor.execute("SET LOCAL lock_timeout = '5s'")
+
+
 class Migration(migrations.Migration):
     dependencies = [('django_logic_background', '0024_job_state_result')]
 
     operations = [
+        migrations.RunPython(limit_lock_wait, migrations.RunPython.noop),
         migrations.AddField(
             model_name='transitionmessage', name='failure_pending',
             field=models.BooleanField(default=False, db_default=False),
