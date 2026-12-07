@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- Workers replace unusable database connections after claim, maintenance-start or notification-wait errors.
+  This fixes jobs waiting indefinitely after PostgreSQL closes a worker's connection (#450).
+- Job and maintenance processes close their database connections before normal exit.
+  PostgreSQL no longer counts those normal completions as abandoned sessions (#449).
+- A job-selection statement timeout produces a warning and keeps the normal retry wait.
+  Explicit query cancellation and connection failures remain errors (GV #11409).
+
 ## [6.1.0] — 2026-11-28
 
 - `BackgroundTransition(record_failure=fn)` records a required business failure
