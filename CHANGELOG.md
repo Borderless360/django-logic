@@ -1,5 +1,32 @@
 # Changelog
 
+## [6.1.1] — 2026-12-07
+
+- Background submissions reject a supplied user without a primary key.
+  Pass a saved user, or omit `user` or pass `None` for intentional system work.
+- Migration 0025 limits its PostgreSQL lock wait to five seconds and preserves a shorter existing limit. A busy job table
+  leaves the migration unapplied so running jobs can continue and the upgrade can
+  be retried. Existing job data is preserved; installations that already applied
+  0025 need no further schema change. The upgrade guide explains bounded retries
+  while workers run and how to arrange a quiet period if needed.
+- Background workers restore business records and submitting users from each
+  model's write database. A delayed replica no longer makes new records appear
+  missing or lets an old user copy authorize a job after deletion or permission
+  changes. Required failure recovery follows the same rule.
+- State reads after saves and failed attempts use the database already used by
+  the operation. A non-atomic job records restoration failures on the connection
+  holding that job, without waiting on its own lock.
+- Workers replace unusable database connections after claim, maintenance-start or notification-wait errors.
+  This fixes jobs waiting indefinitely after PostgreSQL closes a worker's connection (#450).
+- Job and maintenance processes close their database connections before normal exit.
+  PostgreSQL no longer counts those normal completions as abandoned sessions (#449).
+  A cleanup failure attempts one warning within the existing report-delivery time limit.
+  Cleanup and reporting failures do not change the job result. Successful cleanup adds no reporting wait.
+- A job-selection statement timeout produces a warning and keeps the normal retry wait.
+  Explicit query cancellation and connection failures remain errors (GV #11409).
+- A failed database connection no longer counts as evidence that a worker holds a job.
+  Retry status warns and uses the saved retry times. Queue reports surface the database error instead of claiming worker progress.
+
 ## [6.1.0] — 2026-11-28
 
 - `BackgroundTransition(record_failure=fn)` records a required business failure

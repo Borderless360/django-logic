@@ -52,7 +52,7 @@ Create the record and validate form input before calling a transition.
 
 ## Install
 
-This guide describes **6.1.0**. See the [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) for its changes.
+This guide describes **6.1.1**. See the [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) for its changes.
 
 ```bash
 pip install "django-logic[postgres]"

@@ -42,7 +42,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from django.db import (DEFAULT_DB_ALIAS, Error, connections, router,
+from django.db import (DEFAULT_DB_ALIAS, Error, close_old_connections, connections, router,
                        transaction)
 
 from django_logic.logger import logger
@@ -224,8 +224,15 @@ def _start_attempt(pk: int | None, attempts: dict[int, _Attempt], *, pending, qu
                 if finish is not None:
                     reporting.finish_job_process(finish, write_fd, status)
             finally:
-                # Do not run inherited exit handlers or resend the worker's buffers.
-                os._exit(status)
+                # These connections belong to this job process, not its worker.
+                try:
+                    connections.close_all()
+                except Exception as exc:
+                    reporting._warn_connection_cleanup(pk, type(exc).__name__)
+                finally:
+                    # Cleanup and reporting failures must not replace the job result.
+                    # Do not run inherited exit handlers or resend the worker's buffers.
+                    os._exit(status)
     if write_fd is not None:
         os.close(write_fd)
     attempts[attempt_pid] = _Attempt(
@@ -574,6 +581,9 @@ def _wait_for_work(timeout: float) -> None:
             'pull: the notification wait failed (%s); sleeping the poll '
             'interval instead.', exc,
         )
+        # Raw driver errors bypass Django's connection error tracking.
+        connection.errors_occurred = True
+        close_old_connections()
         time.sleep(timeout)
 
 
@@ -636,11 +646,24 @@ def run_worker(
                 # A large capacity setting must not postpone checks on jobs
                 # already running while the worker fills its other slots.
                 _stop_overdue(attempts)
-                pk = claim_next(
-                    queues,
-                    exclude_pks=[attempt.pk for attempt in attempts.values()
-                                 if attempt.pk is not None] + [attempt.pk for attempt in pending],
-                )
+                try:
+                    pk = claim_next(
+                        queues,
+                        exclude_pks=[attempt.pk for attempt in attempts.values()
+                                     if attempt.pk is not None] + [attempt.pk for attempt in pending],
+                    )
+                except Error as exc:
+                    cause = exc.__cause__ or exc
+                    code = getattr(cause, 'sqlstate', None) or getattr(cause, 'pgcode', None)
+                    reason = getattr(getattr(cause, 'diag', None), 'message_primary', None)
+                    if code != '57014' or reason != 'canceling statement due to statement timeout':
+                        raise
+                    logger.warning(
+                        'Job selection exceeded its database time limit; '
+                        'the worker will retry.'
+                    )
+                    close_old_connections()
+                    break
                 # A stop request can arrive during the claim. The job stays
                 # ready for another worker.
                 if pk is None or stop_requested():
@@ -648,15 +671,14 @@ def run_worker(
                 _start_attempt(pk, attempts, pending=pending)
                 claimed_any = True
         except Exception as exc:
-            # A database blip or a failed fork must not end the loop while
-            # attempts run: the worker is the only thing that enforces
-            # their timeout= and records their crash, so its death would
-            # orphan them. The wait below paces the next try.
+            # The worker must keep checking running jobs and recording failures.
+            # The wait below limits retries when the database remains unavailable.
             logger.error(
-                'pull: could not start an attempt (%s: %s). The attempts '
-                'already running are still accounted for.',
+                'pull: could not start an attempt (%s: %s). The worker '
+                'still checks running jobs and records failures.',
                 type(exc).__name__, exc,
             )
+            close_old_connections()
         if stop_requested():
             continue
         # A full worker still checks deadlines and schedules maintenance.
@@ -674,6 +696,7 @@ def run_worker(
                 _start_attempt(None, attempts, pending=pending, queues=queues)
             except Exception as exc:
                 logger.error('pull: could not start maintenance: %s', exc)
+                close_old_connections()
             last_safety_net = now
         if claimed_any or harvested:
             continue

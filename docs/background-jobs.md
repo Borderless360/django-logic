@@ -12,6 +12,9 @@ Call the declared action with business inputs and, for a person's request, `user
 order.process.ship(parcel_ids=[10, 11], user=user)
 ```
 
+A supplied user must have a primary key. A user without one raises `KwargsSerializationError` before arguments are saved.
+Pass a saved user. Omit `user`, or pass `user=None`, only for intentional system work.
+
 The call validates the request and saves the job with any declared in-progress state.
 Accepted work is not completed work. A worker can start the job after its submission transaction commits.
 Only one unfinished job can exist for a record and process.

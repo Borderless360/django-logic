@@ -75,11 +75,14 @@ def serialize_kwargs(kwargs: dict) -> dict:
     user = out.pop('user', None)
     if user is not None:
         # Read .pk (not .id) to match the worker restore (get(pk=user_id))
-        # and to support custom user models whose primary key isn't named
-        # 'id'. AnonymousUser (pk is None) is not saved.
+        # and to support custom user models whose primary key isn't named 'id'.
         user_id = getattr(user, 'pk', None)
-        if user_id is not None:
-            out['user_id'] = str(user_id) if isinstance(user_id, UUID) else user_id
+        if user_id is None:
+            raise KwargsSerializationError(
+                'Background job user must have a primary key. '
+                'Pass a saved user or explicit None for system work.'
+            )
+        out['user_id'] = str(user_id) if isinstance(user_id, UUID) else user_id
 
     for key in _CONTEXT_KEYS:
         if key in out and out[key] is not None:
@@ -108,9 +111,11 @@ def restore_user(kwargs: dict) -> None:
         return
 
     from django.contrib.auth import get_user_model
+    from django.db import router
+    user_model = get_user_model()
     try:
-        kwargs['user'] = get_user_model().objects.get(pk=user_id)
-    except get_user_model().DoesNotExist as error:
+        kwargs['user'] = user_model.objects.using(router.db_for_write(user_model)).get(pk=user_id)
+    except user_model.DoesNotExist as error:
         raise _RestoreError(
             f'The submitting user {user_id!r} no longer exists. '
             'Review the job before submitting replacement work under an authorized user.'
