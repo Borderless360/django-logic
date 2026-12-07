@@ -103,6 +103,13 @@ the limit above the longest provider request of the worker's jobs.
 
 ## Monitoring worker availability
 
+The worker replaces unusable connections after database errors and tries again.
+Job processes close their own connections when they finish normally.
+A repeated `could not start an attempt` or `could not start maintenance` error
+can mean the database remains unavailable, even when the worker process is alive.
+Alert on those repeated errors and check database availability and connection limits.
+An expected job-selection statement timeout is a warning. The worker keeps its normal retry behavior.
+
 When `dl_worker` stops, jobs, failed-job completion and history cleanup all stop.
 Monitor the worker process directly:
 
