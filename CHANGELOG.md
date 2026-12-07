@@ -2,7 +2,7 @@
 
 ## [6.1.1] — 2026-12-07
 
-- Migration 0025 limits its PostgreSQL lock wait to five seconds. A busy job table
+- Migration 0025 limits its PostgreSQL lock wait to five seconds and preserves a shorter existing limit. A busy job table
   leaves the migration unapplied so running jobs can continue and the upgrade can
   be retried. Existing job data is preserved; installations that already applied
   0025 need no further schema change. The upgrade guide explains bounded retries
@@ -22,6 +22,8 @@
   Cleanup and reporting failures do not change the job result. Successful cleanup adds no reporting wait.
 - A job-selection statement timeout produces a warning and keeps the normal retry wait.
   Explicit query cancellation and connection failures remain errors (GV #11409).
+- A failed database connection no longer counts as evidence that a worker holds a job.
+  Retry status warns and uses the saved retry times. Queue reports surface the database error instead of claiming worker progress.
 
 ## [6.1.0] — 2026-11-28
 

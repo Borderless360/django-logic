@@ -23,7 +23,7 @@ to the table. If the running job needs one of those queries before it can finish
 both sides keep waiting. PostgreSQL cannot detect this dependency between the job's
 two connections as a deadlock.
 
-Migration 0025 now limits its PostgreSQL lock wait to five seconds. If the table is
+Migration 0025 now limits its PostgreSQL lock wait to five seconds and preserves a shorter existing limit. If the table is
 busy, `migrate` fails with a lock timeout and rolls back that migration. The waiting
 schema request is removed, so the job's query can continue. Existing jobs and the
 schema stay unchanged. Retry the ordinary `migrate` command after a few seconds;

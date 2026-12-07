@@ -8,16 +8,19 @@ degradation is pinned here too.
 """
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
+from io import StringIO
 from unittest.mock import patch
 
-from django.db import connections, transaction
+from django.core.management import call_command
+from django.db import Error, connection, connections, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from django_logic.background.models import TransitionMessage, in_flight
 from django_logic.background.pull import claim_next
-from django_logic.background.safety_nets import detect_stuck_transitions
+from django_logic.background.safety_nets import _queue_is_served, detect_stuck_transitions
 from django_logic.testing import open_transition_message
 from tests.background.models import Widget
 from tests.stability.base import requires_postgres
@@ -97,6 +100,76 @@ def _hold_row_lock(row_pk, locked, release):
 @requires_postgres
 class HeldRowTests(TransactionTestCase):
     databases = '__all__'
+
+    @contextmanager
+    def _lose_probe_connection(self):
+        controller = connection.copy(alias='probe-error-controller')
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT pg_backend_pid()')
+            backend_pid = cursor.fetchone()[0]
+        terminated = False
+
+        def terminate_before_probe(execute, sql, params, many, context):
+            nonlocal terminated
+            if 'FOR UPDATE' in sql and not terminated:
+                with controller.cursor() as cursor:
+                    cursor.execute('SELECT pg_terminate_backend(%s)', [backend_pid])
+                    self.assertTrue(cursor.fetchone()[0])
+                terminated = True
+            return execute(sql, params, many, context)
+
+        try:
+            with connection.execute_wrapper(terminate_before_probe):
+                yield
+        finally:
+            controller.close()
+            connection.close()
+            self.assertTrue(terminated, 'The test must reach the lock probe.')
+
+    def _old_job(self):
+        widget = Widget.objects.create(status='fulfilling')
+        return widget, open_transition_message(
+            widget, 'process', 'fulfil', started_minutes_ago=60,
+        )
+
+    def test_connection_failure_is_not_evidence_of_a_held_lock(self):
+        _, row = self._old_job()
+        with self.assertRaises(Error), self._lose_probe_connection():
+            TransitionMessage.worker_holds_row(row.pk)
+
+    def test_retry_status_warns_and_uses_job_age_when_the_probe_connection_fails(self):
+        widget, row = self._old_job()
+        with self.assertLogs('django-logic', level='WARNING') as observed, self._lose_probe_connection():
+            result = TransitionMessage.retry_status(widget, 'process')
+        self.assertEqual(result, TransitionMessage.STRANDED)
+        self.assertEqual(len(observed.records), 1)
+        self.assertIn(str(row.pk), observed.records[0].getMessage())
+        self.assertIn('saved retry times', observed.records[0].getMessage())
+
+    def test_queue_check_surfaces_probe_connection_failure(self):
+        _, row = self._old_job()
+        with self.assertRaises(Error), self._lose_probe_connection():
+            _queue_is_served(row.queue_name, timezone.now(), 10)
+
+    def _add_waiting_job(self, queue_name):
+        waiting = open_transition_message(
+            Widget.objects.create(status='fulfilling'), 'process', 'fulfil', queue_name=queue_name,
+        )
+        TransitionMessage.objects.filter(pk=waiting.pk).update(created=timezone.now() - timedelta(minutes=60))
+
+    def test_delay_report_does_not_claim_a_worker_is_active_after_a_probe_failure(self):
+        _, row = self._old_job()
+        self._add_waiting_job(row.queue_name)
+        with self.assertRaises(Error), self.assertNoLogs('django-logic', level='WARNING'), self._lose_probe_connection():
+            detect_stuck_transitions()
+
+    def test_job_listing_surfaces_probe_failure_instead_of_reporting_queue_progress(self):
+        _, row = self._old_job()
+        self._add_waiting_job(row.queue_name)
+        output = StringIO()
+        with self.assertRaises(Error), self._lose_probe_connection():
+            call_command('dl_transitions', stdout=output)
+        self.assertNotIn('waiting its turn', output.getvalue())
 
     def test_status_check_inside_transaction_leaves_waiting_job_available(self):
         """A second connection must claim work before the caller commits."""

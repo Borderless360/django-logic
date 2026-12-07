@@ -26,6 +26,8 @@ from django.db import OperationalError, connections, models, transaction
 from django.utils import timezone
 from model_utils.models import TimeStampedModel
 
+from django_logic.logger import logger
+
 
 #: Ceiling for the text columns this module writes (``last_error_message``,
 #: ``failure_side_effect_error``).
@@ -250,8 +252,12 @@ class TransitionMessage(TimeStampedModel):
                 # Releasing a savepoint keeps its row locks until the caller commits.
                 # Roll back this probe's savepoint to release them now.
                 transaction.set_rollback(True)
-        except OperationalError:
-            return True
+        except OperationalError as exc:
+            cause = exc.__cause__ or exc
+            code = getattr(cause, 'sqlstate', None) or getattr(cause, 'pgcode', None)
+            if code == '55P03':
+                return True
+            raise
         return False
 
     @classmethod
@@ -300,10 +306,12 @@ class TransitionMessage(TimeStampedModel):
             try:
                 if cls.worker_holds_row(row['pk']):
                     return cls.RETRYING
-            except Exception:
-                # The probe must never break the gate that asked. Unknown
-                # means the time-based classification stands.
-                pass
+            except Exception as exc:
+                logger.warning(
+                    'Could not check whether a worker holds job %s (%s). '
+                    'Using its saved retry times; check database availability.',
+                    row['pk'], type(exc).__name__,
+                )
             return cls.STRANDED
         return cls.RETRYING
 

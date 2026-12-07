@@ -113,6 +113,9 @@ A repeated `could not start an attempt` or `could not start maintenance` error
 can mean the database remains unavailable, even when the worker process is alive.
 Alert on those repeated errors and check database availability and connection limits.
 An expected job-selection statement timeout is a warning. The worker keeps its normal retry behavior.
+Only a confirmed PostgreSQL lock conflict counts as a held job when checking worker activity.
+If that check fails, retry status warns and uses the job's saved retry times.
+Queue reports surface the database error instead of claiming a worker is active.
 
 When `dl_worker` stops, jobs, failed-job completion and history cleanup all stop.
 Monitor the worker process directly:

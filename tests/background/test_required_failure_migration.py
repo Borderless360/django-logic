@@ -1,5 +1,6 @@
 """The required-failure upgrade waits briefly for running work and preserves jobs."""
 from concurrent.futures import ThreadPoolExecutor
+from importlib import import_module
 from threading import Event
 import time
 
@@ -10,6 +11,31 @@ from django.test import TransactionTestCase
 
 from django_logic.background.non_atomic import _job_connection
 from tests.stability.base import requires_postgres
+
+
+@requires_postgres
+class MigrationLockTimeoutTests(TransactionTestCase):
+    def test_respects_shorter_operator_limit_and_restores_session_after_commit(self):
+        migration = import_module('django_logic.migrations.0025_required_failure_record')
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW lock_timeout")
+            original_timeout = cursor.fetchone()[0]
+        try:
+            for operator_limit, expected_limit in [('1s', '1s'), ('0', '5s'), ('30s', '5s')]:
+                with self.subTest(operator_limit=operator_limit):
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT set_config('lock_timeout', %s, false)", [operator_limit])
+                    with connection.schema_editor(atomic=True) as schema_editor:
+                        migration.limit_lock_wait(None, schema_editor)
+                        with connection.cursor() as cursor:
+                            cursor.execute("SHOW lock_timeout")
+                            self.assertEqual(cursor.fetchone()[0], expected_limit)
+                    with connection.cursor() as cursor:
+                        cursor.execute("SHOW lock_timeout")
+                        self.assertEqual(cursor.fetchone()[0], operator_limit)
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('lock_timeout', %s, false)", [original_timeout])
 
 
 class RequiredFailureMigrationTests(TransactionTestCase):
