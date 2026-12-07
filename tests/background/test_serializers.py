@@ -2,9 +2,12 @@
 import json
 from datetime import date, datetime, time, timezone as tz
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.test import SimpleTestCase
 
 from django_logic.background.serializers import (
@@ -24,6 +27,31 @@ class SerializeKwargsTests(SimpleTestCase):
         out = serialize_kwargs({'user': user})
         self.assertNotIn('user', out)
         self.assertEqual(out['user_id'], 42)
+
+    def test_supplied_user_without_a_primary_key_is_rejected(self):
+        for user in (AnonymousUser(), get_user_model()(), object()):
+            with self.subTest(user_type=type(user).__name__):
+                kwargs = {'user': user, 'reference': 'example'}
+                with self.assertRaisesMessage(KwargsSerializationError, 'saved user or explicit None for system work'):
+                    serialize_kwargs(kwargs)
+                self.assertIs(kwargs['user'], user)
+                self.assertEqual(kwargs['reference'], 'example')
+
+    def test_omitted_or_explicit_none_user_keeps_system_inputs(self):
+        for kwargs in ({'reference': 'example'}, {'reference': 'example', 'user': None}):
+            with self.subTest(kwargs=kwargs):
+                original = dict(kwargs)
+                self.assertEqual(serialize_kwargs(kwargs), {'reference': 'example'})
+                self.assertEqual(kwargs, original)
+
+    def test_user_primary_keys_keep_integer_and_uuid_values(self):
+        for primary_key in (0, 42, UUID(int=1)):
+            with self.subTest(primary_key=primary_key):
+                user = SimpleNamespace(pk=primary_key)
+                kwargs = {'user': user}
+                expected = str(primary_key) if isinstance(primary_key, UUID) else primary_key
+                self.assertEqual(serialize_kwargs(kwargs), {'user_id': expected})
+                self.assertIs(kwargs['user'], user)
 
     def test_non_json_arguments_name_the_field(self):
         for value in (datetime.now(tz.utc), date.today(), time(12), Decimal('1'), UUID(int=1),

@@ -75,11 +75,14 @@ def serialize_kwargs(kwargs: dict) -> dict:
     user = out.pop('user', None)
     if user is not None:
         # Read .pk (not .id) to match the worker restore (get(pk=user_id))
-        # and to support custom user models whose primary key isn't named
-        # 'id'. AnonymousUser (pk is None) is not saved.
+        # and to support custom user models whose primary key isn't named 'id'.
         user_id = getattr(user, 'pk', None)
-        if user_id is not None:
-            out['user_id'] = str(user_id) if isinstance(user_id, UUID) else user_id
+        if user_id is None:
+            raise KwargsSerializationError(
+                'Background job user must have a primary key. '
+                'Pass a saved user or explicit None for system work.'
+            )
+        out['user_id'] = str(user_id) if isinstance(user_id, UUID) else user_id
 
     for key in _CONTEXT_KEYS:
         if key in out and out[key] is not None:

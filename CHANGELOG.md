@@ -2,6 +2,8 @@
 
 ## [6.1.1] — 2026-12-07
 
+- Background submissions reject a supplied user without a primary key.
+  Pass a saved user, or omit `user` or pass `None` for intentional system work.
 - Migration 0025 limits its PostgreSQL lock wait to five seconds and preserves a shorter existing limit. A busy job table
   leaves the migration unapplied so running jobs can continue and the upgrade can
   be retried. Existing job data is preserved; installations that already applied
