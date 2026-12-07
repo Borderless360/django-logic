@@ -7,6 +7,13 @@
   be retried. Existing job data is preserved; installations that already applied
   0025 need no further schema change. The upgrade guide explains bounded retries
   while workers run and how to arrange a quiet period if needed.
+- Background workers restore business records and submitting users from each
+  model's write database. A delayed replica no longer makes new records appear
+  missing or lets an old user copy authorize a job after deletion or permission
+  changes. Required failure recovery follows the same rule.
+- State reads after saves and failed attempts use the database already used by
+  the operation. A non-atomic job records restoration failures on the connection
+  holding that job, without waiting on its own lock.
 
 ## [6.1.0] — 2026-11-28
 
