@@ -108,9 +108,11 @@ def restore_user(kwargs: dict) -> None:
         return
 
     from django.contrib.auth import get_user_model
+    from django.db import router
+    user_model = get_user_model()
     try:
-        kwargs['user'] = get_user_model().objects.get(pk=user_id)
-    except get_user_model().DoesNotExist as error:
+        kwargs['user'] = user_model.objects.using(router.db_for_write(user_model)).get(pk=user_id)
+    except user_model.DoesNotExist as error:
         raise _RestoreError(
             f'The submitting user {user_id!r} no longer exists. '
             'Review the job before submitting replacement work under an authorized user.'

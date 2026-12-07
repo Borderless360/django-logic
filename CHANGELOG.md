@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Background workers restore business records and submitting users from each
+  model's write database. A delayed replica no longer makes new records appear
+  missing or lets an old user copy authorize a job after deletion or permission
+  changes. Required failure recovery follows the same rule.
+- State reads after saves and failed attempts use the database already used by
+  the operation. A non-atomic job records restoration failures on the connection
+  holding that job, without waiting on its own lock.
+
 ## [6.1.0] — 2026-11-28
 
 - `BackgroundTransition(record_failure=fn)` records a required business failure
