@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Migration 0025 limits its PostgreSQL lock wait to five seconds. A busy job table
+  leaves the migration unapplied so running jobs can continue and the upgrade can
+  be retried. Existing job data is preserved; installations that already applied
+  0025 need no further schema change. The upgrade guide explains bounded retries
+  while workers run and how to arrange a quiet period if needed.
+
 ## [6.1.0] — 2026-11-28
 
 - `BackgroundTransition(record_failure=fn)` records a required business failure

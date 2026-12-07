@@ -2,7 +2,7 @@
 
 ## Adopting required failure records
 
-Apply migration 0025, then upgrade the library on every worker before deploying
+Apply migration 0025 using the bounded-wait procedure below, then upgrade the library on every worker before deploying
 application declarations that use `record_failure`. Verify that no older worker
 remains: older maintenance processes scan every queue and do not understand a saved
 pending failure. After all workers use the new runtime, enable the new declarations
@@ -13,6 +13,36 @@ The migration adds two fields with database defaults. Existing job identities,
 arguments and results are preserved. A worker on the new runtime leaves a saved
 pending failure unfinished if its application version has no required handler;
 its diagnostic identifies the missing function so a compatible version can finish it.
+
+### Applying changes to the job table
+
+A non-atomic job keeps its job row locked in a separate database transaction while
+its business work runs. PostgreSQL schema changes to that table wait for this
+transaction to finish. A waiting schema change also delays later reads and writes
+to the table. If the running job needs one of those queries before it can finish,
+both sides keep waiting. PostgreSQL cannot detect this dependency between the job's
+two connections as a deadlock.
+
+Migration 0025 now limits its PostgreSQL lock wait to five seconds. If the table is
+busy, `migrate` fails with a lock timeout and rolls back that migration. The waiting
+schema request is removed, so the job's query can continue. Existing jobs and the
+schema stay unchanged. Retry the ordinary `migrate` command after a few seconds;
+workers can continue running between attempts. A successful attempt adds both
+fields together. Installations that already applied 0025 do not run it again.
+
+For an older package's copy of 0025, or another migration that changes the job table,
+set a lock timeout on the migration connection before starting it:
+
+```sh
+PGOPTIONS='-c lock_timeout=5s' python manage.py migrate
+```
+
+If repeated attempts cannot find a gap, stop workers from taking new jobs and let
+their running jobs finish, then apply the migration and resume workers. Check other
+open transactions if the table is still busy. Stopping only the migration's client
+process may leave its database session waiting for the lock; use a database-side
+timeout rather than relying on a deployment command's time limit. Future migrations
+that change the job table should bound their lock wait in the same way.
 
 ## From 5.3.1 to 6.0
 
