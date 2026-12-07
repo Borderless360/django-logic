@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [6.1.1] — 2026-12-07
 
 - Migration 0025 limits its PostgreSQL lock wait to five seconds. A busy job table
   leaves the migration unapplied so running jobs can continue and the upgrade can
