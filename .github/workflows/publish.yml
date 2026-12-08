@@ -44,7 +44,7 @@ jobs:
         run: python tests/manage.py test
 
       - name: Validate dated release notes
-        run: python scripts/release_notes.py "${GITHUB_REF_NAME#v}" > /tmp/notes.md
+        run: python scripts/release_notes.py --publish "${GITHUB_REF_NAME#v}" > /tmp/notes.md
 
       - name: Build
         run: |

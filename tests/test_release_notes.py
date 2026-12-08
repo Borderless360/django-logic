@@ -1,7 +1,8 @@
 """Publication requires the requested version's finished release notes."""
+from datetime import date
 from unittest import TestCase
 
-from scripts.release_notes import release_notes
+from scripts.release_notes import next_version, release_notes
 
 
 class ReleaseNotesTests(TestCase):
@@ -19,3 +20,34 @@ class ReleaseNotesTests(TestCase):
         ):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 release_notes(text, '5.1.0')
+
+    def test_calendar_versions_increase_across_a_day_and_year(self):
+        notes = '## [6.1.2] — 2026-12-08\nEarlier release.\n'
+        for day, hour, expected in (
+            (date(2026, 12, 8), 0, '26.12.8'),
+            (date(2026, 12, 8), 0, '26.12.8.0.1'),
+            (date(2026, 12, 8), 0, '26.12.8.0.2'),
+            (date(2026, 12, 8), 14, '26.12.8.14'),
+            (date(2026, 12, 8), 14, '26.12.8.14.1'),
+            (date(2026, 12, 8), 23, '26.12.8.23'),
+            (date(2026, 12, 9), 1, '26.12.9'),
+            (date(2027, 1, 1), 17, '27.1.1'),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(next_version(day, hour, notes), expected)
+                notes = f'## [{expected}] — {day}\nThis release.\n' + notes
+                self.assertEqual(release_notes(notes, expected, for_publication=True), 'This release.\n')
+
+    def test_publication_refuses_wrong_date_hour_or_sequence(self):
+        earlier = '## [26.12.8.14] — 2026-12-08\nPrevious release.\n'
+        for version in ('6.1.3', '26.12.9', '26.12.08.15', '26.12.8.13',
+                        '26.12.8.14.0', '26.12.8.14.2', '26.12.8.15.1',
+                        '26.12.8.24', '26.12.8.15.0.0'):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                release_notes(f'## [{version}] — 2026-12-08\nThis release.\n' + earlier, version, for_publication=True)
+        with self.assertRaises(ValueError):
+            next_version(date(2026, 12, 7), 15, earlier)
+
+    def test_sequence_increases_after_nine_releases_in_one_hour(self):
+        notes = '## [26.12.8.14.9] — 2026-12-08\nPrevious release.\n'
+        self.assertEqual(next_version(date(2026, 12, 8), 14, notes), '26.12.8.14.10')

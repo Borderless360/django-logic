@@ -3,7 +3,15 @@
 A version tag publishes to PyPI and creates the matching GitHub release.
 Branch pushes do not publish packages.
 
-1. Prepare a release pull request. Set the package version in `pyproject.toml` and update any current-version README text.
+1. Start from the latest `master`. Before adding the changelog entry, run
+   `python scripts/release_notes.py --next-version`. Set that version in
+   `pyproject.toml` and the README. Use the UTC date when preparing the release.
+   For example, the first release on 8 December 2026 is `26.12.8`. A second
+   release at 14:00 UTC is `26.12.8.14`, and another that hour is
+   `26.12.8.14.1`. A second release during the midnight hour uses `.0.1`
+   because Python treats `.0` as equal to the day's first version.
+   If another release merges first, run the command against the updated changelog
+   before merging yours.
 2. Move the changelog's unreleased entries into a dated version section.
 3. Run `python tests/manage.py test`, including metadata consistency checks.
    Run the PostgreSQL and Redis checks used by CI as well.
@@ -16,8 +24,9 @@ Branch pushes do not publish packages.
 6. Tag the verified merge commit and push that tag:
 
    ```bash
-   git tag -a vX.Y.Z <verified-merge-commit> -m "django-logic X.Y.Z"
-   git push origin vX.Y.Z
+   version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+   git tag -a "v$version" <verified-merge-commit> -m "django-logic $version"
+   git push origin "v$version"
    ```
 
    [The publish workflow](.github/workflows/publish.yml) checks the tag against
