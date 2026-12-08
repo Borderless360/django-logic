@@ -3,6 +3,7 @@ import os
 from datetime import timedelta
 
 from django.db import connection, transaction
+from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
@@ -125,24 +126,16 @@ class JobStateResultTests(TransactionTestCase):
         self.assertEqual(cleanup_completed_transitions(), 1)
         self.assertFalse(JobStateResult.objects.exists())
 
-    def test_downgrade_waits_for_jobs_with_committed_decisions(self):
-        latest = MigrationExecutor(connection).loader.graph.leaf_nodes('django_logic_background')
-
-        def migrate_to(target):
-            MigrationExecutor(connection).migrate([('django_logic_background', target)])
-
-        def restore_latest():
-            MigrationExecutor(connection).migrate(latest)
-
-        self.addCleanup(restore_latest)
+    def test_unapplying_migrations_preserves_saved_decisions(self):
         self.review.review()
         job = TransitionMessage.objects.get()
         JobStateResult.objects.create(job=job, value='approved')
-        with self.assertRaisesRegex(RuntimeError, 'Finish jobs with a saved state decision'):
-            migrate_to('0023_remove_state_lock_ownership')
-        self.assertTrue(JobStateResult.objects.filter(job=job, value='approved').exists())
+        TransitionMessage.objects.filter(pk=job.pk).update(failure_pending=True, failure_types=['ValueError'])
 
-        job.mark_as_completed()
-        migrate_to('0023_remove_state_lock_ownership')
-        self.assertNotIn(JobStateResult._meta.db_table, connection.introspection.table_names())
-        self.assertTrue(TransitionMessage.objects.filter(pk=job.pk, is_completed=True).exists())
+        with self.assertRaises(IrreversibleError):
+            MigrationExecutor(connection).migrate([('django_logic_background', '0023_remove_state_lock_ownership')])
+
+        job.refresh_from_db()
+        self.assertTrue(job.failure_pending)
+        self.assertEqual(job.failure_types, ['ValueError'])
+        self.assertEqual(JobStateResult.objects.get(job=job).value, 'approved')

@@ -8,6 +8,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.test import TransactionTestCase
 
 from django_logic.background.models import TransitionMessage
+from tests.background.migration_setup import start_at_migration
 
 
 class MigrationSqlTests(TransactionTestCase):
@@ -49,7 +50,7 @@ class OriginalMigrationHistoryTests(TransactionTestCase):
     def setUp(self):
         self.latest = MigrationExecutor(connection).loader.graph.leaf_nodes(self.app_label)
         self.addCleanup(self.restore_latest)
-        old_state = self.migrate([(self.app_label, self.squash_name)])
+        old_state = start_at_migration([(self.app_label, self.squash_name)])
         self.jobs = old_state.apps.get_model(self.app_label, 'TransitionMessage')
         self.job = self.jobs.objects.create(
             app_label='bg_tests', model_name='widget', instance_id='409',

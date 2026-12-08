@@ -9,6 +9,7 @@ from django.test import TransactionTestCase
 
 from django_logic.background.models import TransitionMessage
 from django_logic.background.runner import run_background_transition
+from tests.background.migration_setup import start_at_migration
 from tests.background.models import Widget
 from tests.stability.base import requires_postgres
 
@@ -18,7 +19,7 @@ class CurrentJobMigrationTests(TransactionTestCase):
 
     def setUp(self):
         self.latest = MigrationExecutor(connection).loader.graph.leaf_nodes(self.app_label)
-        old_state = self.migrate([(self.app_label, '0016_remove_unused_operation_fields')])
+        old_state = start_at_migration([(self.app_label, '0016_remove_unused_operation_fields')])
         self.jobs = old_state.apps.get_model(self.app_label, 'TransitionMessage')
         self.addCleanup(self.restore_latest)
         self.widget = Widget.objects.create(status='fulfilling')
@@ -155,7 +156,7 @@ class BackgroundEffectRemovalMigrationTests(TransactionTestCase):
 
     def setUp(self):
         self.latest = MigrationExecutor(connection).loader.graph.leaf_nodes(self.app_label)
-        old_state = self.migrate([(self.app_label, '0017_remove_legacy_job_columns')])
+        old_state = start_at_migration([(self.app_label, '0017_remove_legacy_job_columns')])
         self.jobs = old_state.apps.get_model(self.app_label, 'TransitionMessage')
         self.addCleanup(self.restore_latest)
         self.widget = Widget.objects.create(status='fulfilling')
