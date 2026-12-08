@@ -52,7 +52,7 @@ Create the record and validate form input before calling a transition.
 
 ## Install
 
-This guide describes **6.1.1**. See the [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) for its changes.
+This guide describes **6.1.2**. See the [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) for its changes.
 
 ```bash
 pip install "django-logic[postgres]"
@@ -398,7 +398,7 @@ See [running workers](https://github.com/Borderless360/django-logic/blob/master/
 - [Background jobs](https://github.com/Borderless360/django-logic/blob/master/docs/background-jobs.md) — accepted inputs, required work, fairness and deferral.
 - [Locks and transactions](https://github.com/Borderless360/django-logic/blob/master/docs/transactions.md) — database changes, callbacks and external requests.
 - [Refused actions](https://github.com/Borderless360/django-logic/blob/master/docs/refusals.md) — reason codes and messages for users.
-- [Upgrading](https://github.com/Borderless360/django-logic/blob/master/docs/upgrading.md) — supported migration and rollback requirements.
+- [Upgrading](https://github.com/Borderless360/django-logic/blob/master/docs/upgrading.md) — migration requirements for each release.
 
 - [Testing guide](https://github.com/Borderless360/django-logic/blob/master/docs/TESTING_GUIDE.md) — how to test a process, and
   the assertions `ProcessScenario` gives you.

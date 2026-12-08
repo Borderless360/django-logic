@@ -15,7 +15,7 @@ class Migration(migrations.Migration):
     dependencies = [('django_logic_background', '0024_job_state_result')]
 
     operations = [
-        migrations.RunPython(limit_lock_wait, migrations.RunPython.noop),
+        migrations.RunPython(limit_lock_wait),
         migrations.AddField(
             model_name='transitionmessage', name='failure_pending',
             field=models.BooleanField(default=False, db_default=False),

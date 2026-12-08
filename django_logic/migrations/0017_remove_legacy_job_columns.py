@@ -77,17 +77,6 @@ def remove_columns(apps, schema_editor):
         schema_editor.execute(f'ALTER TABLE {table} DROP COLUMN {schema_editor.quote_name(column)}')
 
 
-def restore_columns(apps, schema_editor):
-    jobs = apps.get_model('django_logic_background', 'TransitionMessage')
-    table = schema_editor.quote_name(jobs._meta.db_table)
-    _lock_table(schema_editor, table)
-    for column, length in (('request_fingerprint', 64), ('required_next', 100)):
-        schema_editor.execute(
-            f'ALTER TABLE {table} ADD COLUMN {schema_editor.quote_name(column)} '
-            f"varchar({length}) NOT NULL DEFAULT ''",
-        )
-
-
 class Migration(migrations.Migration):
     dependencies = [('django_logic_background', '0016_remove_unused_operation_fields')]
-    operations = [migrations.RunPython(remove_columns, restore_columns)]
+    operations = [migrations.RunPython(remove_columns)]

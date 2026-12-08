@@ -1,5 +1,11 @@
 # Changelog
 
+## [6.1.2] — 2026-12-08
+
+- Migrations 0017, 0024 and 0025 now apply in the forward direction only.
+  Django refuses to recreate discarded job columns or remove saved state and failure decisions.
+- This release adds no migration. Installations already on 6.1.1 keep their existing schema and job data.
+
 ## [6.1.1] — 2026-12-07
 
 - Background submissions reject a supplied user without a primary key.
@@ -242,7 +248,7 @@
   The `postgres` extra installs psycopg 3; install `redis` when using Django's Redis cache.
 - Adapters must clear missing context with `restore(None)` and restore ambient context when their scope exits.
 - Concurrent production state guarantees require PostgreSQL. SQLite remains suitable for single-process business tests.
-- See [upgrading and rollback](docs/upgrading.md) and the [API reference](docs/reference.md).
+- See [upgrading](docs/upgrading.md) and the [API reference](docs/reference.md).
 
 ## [5.0.0] — 2026-11-13
 
@@ -270,7 +276,7 @@
 - Upgrade from 4.3.2 with old producers and workers stopped. Mixed versions are unsupported.
 - Finish jobs affected by removed declarations or application renames before applying migrations.
 - Removed column values cannot be restored by reversing the migrations. Preserve historical metadata where required.
-- See [upgrading and rollback](docs/upgrading.md).
+- See [upgrading](docs/upgrading.md).
 
 ## [4.3.2] — 2026-11-13
 

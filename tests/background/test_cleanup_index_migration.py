@@ -13,6 +13,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.writer import MigrationWriter
 from django.test import SimpleTestCase, TransactionTestCase
 
+from tests.background.migration_setup import start_at_migration
 from tests.stability.base import requires_postgres
 
 
@@ -23,7 +24,7 @@ class IndexMigrationCase:
     def setUp(self):
         self.latest = MigrationExecutor(connection).loader.graph.leaf_nodes(self.app_label)
         self.addCleanup(self.migrate, self.latest)
-        old_state = self.migrate(self.old_target)
+        old_state = start_at_migration(self.old_target)
         self.jobs = old_state.apps.get_model(self.app_label, 'TransitionMessage')
 
     def migrate(self, targets):
@@ -193,8 +194,8 @@ class CleanupIndexDependencyTests(SimpleTestCase):
             import django
             django.setup()
             from django.core.management import call_command
-            call_command('migrate', verbosity=0)
             call_command('migrate', 'django_logic_background', '0020', verbosity=0)
+            call_command('migrate', verbosity=0)
         ''')
         result = subprocess.run(
             [sys.executable, '-c', script], cwd=Path(__file__).resolve().parents[2],

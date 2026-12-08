@@ -5,11 +5,13 @@ from threading import Event
 import time
 
 from django.db import OperationalError, connection, connections, transaction
+from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
 from django.test import TransactionTestCase
 
 from django_logic.background.non_atomic import _job_connection
+from tests.background.migration_setup import start_at_migration
 from tests.stability.base import requires_postgres
 
 
@@ -46,7 +48,7 @@ class RequiredFailureMigrationTests(TransactionTestCase):
     def setUp(self):
         self.latest = MigrationExecutor(connection).loader.graph.leaf_nodes(self.app_label)
         self.addCleanup(self.migrate, self.latest)
-        old_state = self.migrate(self.old_target)
+        old_state = start_at_migration(self.old_target)
         self.jobs = old_state.apps.get_model(self.app_label, 'TransitionMessage')
         for name, completed in [('pending', False), ('completed', True)]:
             self.jobs.objects.create(
@@ -70,6 +72,16 @@ class RequiredFailureMigrationTests(TransactionTestCase):
         for row in after:
             self.assertIs(row['failure_pending'], False)
             self.assertEqual(row['failure_types'], [])
+
+    def test_job_decisions_survive_an_attempt_to_remove_their_table(self):
+        decisions = self.jobs._meta.apps.get_model(self.app_label, 'JobStateResult')
+        job = self.jobs.objects.get(is_completed=True)
+        decisions.objects.create(job=job, value='approved')
+
+        with self.assertRaises(IrreversibleError):
+            self.migrate([(self.app_label, '0023_remove_state_lock_ownership')])
+
+        self.assertEqual(decisions.objects.get(job=job).value, 'approved')
 
     def test_forward_upgrade_preserves_pending_and_completed_jobs(self):
         state = self.migrate(self.new_target)

@@ -1,4 +1,6 @@
-# Upgrading and rollback
+# Upgrading
+
+Migrations 0017, 0024 and 0025 apply in the forward direction only.
 
 ## Adopting required failure records
 
@@ -65,14 +67,6 @@ Pause producers and let the old workers finish any jobs that require the old dec
 
 Replace `DatabaseTransition` with `Transition` and remove `atomic` from synchronous declarations. Required work and the target now roll back together on failure. Move reversible submission preparation into a caller transaction and remove `submission_context`. Remove `LOCK_TIMEOUT` and `include_locked` from settings and action listings. Optional callbacks of synchronous calls run after the surrounding transaction commits.
 
-For rollback, pause producers and let the 6.0 workers finish jobs whose behavior depends on the new release. Migration 0024 checks for unfinished jobs with a saved state decision before removing that table. Once the following count is zero, stop the workers, run the downgrade with the 6.0 code installed, and migrate `django_logic_background` to 0022 before starting 5.3.1. Restored lock tables start empty.
-
-```sql
-SELECT count(*) FROM django_logic_background_jobstateresult AS result
-JOIN django_logic_background_transitionmessage AS job ON job.id = result.job_id
-WHERE NOT job.is_completed;
-```
-
 ## From 5.2.2 to 5.3.0
 
 Migrations 0021 and 0022 each add one index to the job table. Completed-job cleanup reads through them.
@@ -90,8 +84,6 @@ There it no longer sets its own 2-second lock wait and 5-second statement limit.
 The log line for a failed side effect now carries its exception.
 A log handler that prints tracebacks prints one for this line.
 An error tracker groups the line by its exception. Issues that it grouped by the text of the line stop receiving events.
-
-To roll back, migrate `django_logic_background` to 0020 while 5.3.0 is installed. Then install 5.2.2.
 
 ## From 5.1.2 to 5.2.0
 
@@ -119,10 +111,6 @@ exact process ownership after confirmed exit, before the job becomes available t
 other workers. Whole-worker loss still relies on the lease limit; it is not proof
 that an external operation stopped. Preserve provider receipts and duplicate
 protection. Unknown process-owner records remain available for investigation.
-
-Rollback requires the same complete stop of all processes that run transitions and a review of unfinished
-work and provider outcomes. Do not restart an old cache-locking process alongside
-a new process merely because the schema migration is additive.
 
 ## From 5.1.1 to 5.1.2
 
@@ -191,13 +179,7 @@ finishes, with producers still stopped.
 Migration 0018 refuses unfinished jobs with background-effect metadata or a nonempty request key.
 It then removes `request_key`, `background_effect_names`, `effect_name`, `parent_transition_name` and `parent_job_id`.
 Compatible ordinary pending jobs remain available and completed job rows remain in history.
-Reversing the migration cannot restore removed metadata. Preserve an archive if the environment requires that history.
 
 Start only producers and workers of the selected version. Verify the installed package, queue coverage
 and completion of retained jobs. Mixing different producer and worker versions is
 unsupported. This release is not a normal rolling upgrade.
-
-Before rollback, stop new submissions and workers and review every unfinished job
-against the previous application's declarations. Reversing 0017 and 0018 recreates empty
-obsolete columns; it cannot restore removed values or reverse application changes.
-Do not start the previous application until its schema and saved jobs are compatible.
