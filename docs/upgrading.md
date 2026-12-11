@@ -7,7 +7,7 @@ Use [the 6.1.2 guide](https://github.com/Borderless360/django-logic/blob/v6.1.2/
 The migrations of the job table apply in the forward direction only.
 Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
 
-## From 6.1.2
+## From 6.1.2 to 26.12.11
 
 This release adds no migration and no setting. Old and new processes can run together during the upgrade.
 Reserve one more database connection for each worker. A maintenance pass now holds its lock on a second connection.

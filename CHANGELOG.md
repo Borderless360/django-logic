@@ -1,6 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [26.12.11] — 2026-12-11
+
+This release adds no migration and no setting. Workers and producers of 6.x can run together with it.
+Versions now use the calendar date of the release.
+The [upgrade guide](docs/upgrading.md) lists what a log filter or an alert must change.
+
+### Log lines
 
 - A transition wrote about ten INFO lines. It now writes one INFO line when it ends without a failure.
   The line names the transition, the action, the record, the state before and after, and the duration.
@@ -12,8 +18,11 @@
 - Log lines could carry personal data. The line for an action that is not available printed the user.
   That line and its exception text now give the primary key of the user.
   Log records attached every argument value as `kwargs`. They now attach the sorted argument names as `argument_names`.
-- A side effect whose `repr()` raised stopped a background job before the side effect ran (#464).
-  The worker now names a side effect without a call to `repr()`.
+- A superseded job wrote an ERROR line. The library expects this result when the business state changes while a job waits.
+  The line is now a WARNING. `completion_kind` and the `[superseded]` text in `last_error_message` do not change.
+
+### Failed jobs
+
 - A background job with `record_failure=` wrote the WARNING "Stuck transition … forcing terminal state" for each ordinary failure.
   The job process now completes its own failure without that line.
   Maintenance writes one WARNING for each job that it completes. The line gives the reason and the last error.
@@ -28,18 +37,21 @@
   The record now carries `failure_types`: the class name of the last failure and the names of its base classes.
   Every failed job saves these names in `TransitionMessage.failure_types`, with or without `record_failure`.
   A job whose process stopped without an exception saves an empty list. `failure_type` does not change.
-- A background submission for a record that was loaded from another database saved its job on the default database (#459).
-  A rollback on the other database kept the job, and a worker then changed the record with the same primary key on the default database.
-  The submission now raises `ImproperlyConfigured` before any write, for every background transition.
-  The job table and the business changes of background transitions use the default database only.
-  A worker restores the record of a job from the default database. Synchronous transitions still use the database of their record.
+- A side effect whose `repr()` raised stopped a background job before the side effect ran (#464).
+  The worker now names a side effect without a call to `repr()`.
+
+### Waiting jobs and cleanup
+
 - A job that deferred again and again had no report, and its record refused other transitions of that process.
   Maintenance now writes one WARNING an hour for each queue and transition whose jobs still defer more than 24 hours after their first start.
   The line gives the number of jobs, the oldest job, its deferral count and its last reason. The report changes no job.
-- Completed-job cleanup kept a failed job after a later job of the same record and process completed without failure.
-  Cleanup now deletes that failure together with the later job. A failure that no later job resolved stays.
 - The queue report asked for a row lock on each deferred job of a queue (#472).
   It now skips a job whose last attempt ended with a deferral.
+- Completed-job cleanup kept a failed job after a later job of the same record and process completed without failure.
+  Cleanup now deletes that failure together with the later job. A failure that no later job resolved stays.
+
+### Worker and database load
+
 - Each new job woke every worker, and each worker then ran a job selection. A worker that does not serve the queue of the job did the same.
   The notification now names the queue, and a worker that serves other queues keeps waiting.
   A notification without a queue name still wakes every worker, so workers and producers of 6.x can run together with this release.
@@ -48,8 +60,17 @@
   A pass announces itself, and the other workers then wait one more interval. A database gets one pass a minute.
   A worker that cannot listen, for example behind transaction pooling, still starts its own pass.
   A pass holds the lock on a second connection. Reserve one more database connection for each worker.
-- A superseded job wrote an ERROR line. The library expects this result when the business state changes while a job waits.
-  The line is now a WARNING. `completion_kind` and the `[superseded]` text in `last_error_message` do not change.
+
+### Databases
+
+- A background submission for a record that was loaded from another database saved its job on the default database (#459).
+  A rollback on the other database kept the job, and a worker then changed the record with the same primary key on the default database.
+  The submission now raises `ImproperlyConfigured` before any write, for every background transition.
+  The job table and the business changes of background transitions use the default database only.
+  A worker restores the record of a job from the default database. Synchronous transitions still use the database of their record.
+
+### Testing
+
 - `assert_idempotent` passed a function that remembers its work on the Python object (#470).
   A retry on a worker gets a new object, so the test hid a repeated external change.
   The second call now receives a new copy of the row. With `refresh_from_db=False`, both calls still receive the same object.
@@ -57,13 +78,16 @@
   It recorded each call twice and left a wrapper on the declaration after the test.
   It now wraps each declaration once. It restores every declaration, also after an error during the set-up.
 - The library's own PostgreSQL suite no longer needs Redis (#466). The `dev` extra no longer installs `redis`.
-- Removed: unused arguments of the private worker functions `_start_attempt`, `_run_safety_nets` and `_execute_attempt` (#468).
-  A test that calls or replaces these functions must drop `pending` and `queues`.
-- Removed: the check that refused a job argument dictionary with the key `__dl_type__`.
+
+### Removed
+
+- The check that refused a job argument dictionary with the key `__dl_type__`.
   Only jobs saved before 6.0.0 have that key. Upgrade from 6.0.0 or later.
-- Removed: the `state_hash` field of the Start line, and `State._get_hash()`. Nothing read them after 6.0.0 removed the state lock.
-- Removed: the reverse step of migrations 0021 and 0022. Django now refuses to unapply them, as it refuses 0017, 0024 and 0025.
+- The `state_hash` field of the Start line, and `State._get_hash()`. Nothing read them after 6.0.0 removed the state lock.
+- The reverse step of migrations 0021 and 0022. Django now refuses to unapply them, as it refuses 0017, 0024 and 0025.
   The migration files do not change, and this release adds no migration.
+- Unused arguments of the private worker functions `_start_attempt`, `_run_safety_nets` and `_execute_attempt` (#468).
+  A test that calls or replaces these functions must drop `pending` and `queues`.
 
 ## [6.1.2] — 2026-12-08
 
