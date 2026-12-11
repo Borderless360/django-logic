@@ -38,6 +38,27 @@ def append_in_memory(instance, **kwargs):
     instance.kwargs_seen.append('x')
 
 
+SEEN_OBJECTS = []
+
+
+def add_entry_once_for_this_object(instance, **kwargs):
+    """Not idempotent: the marker is on the Python object, and a retry gets a new object."""
+    SEEN_OBJECTS.append(instance)
+    if getattr(instance, 'entry_added', False):
+        return
+    Widget.objects.using(instance._state.db).create(status='entry')
+    instance.entry_added = True
+
+
+def add_entry_once_for_this_row(instance, **kwargs):
+    """Idempotent: the saved row says that the entry exists."""
+    if instance.se_log:
+        return
+    Widget.objects.create(status='entry')
+    instance.se_log = 'entry added'
+    instance.save(update_fields=['se_log'])
+
+
 class AssertIdempotentTests(TestCase):
 
     def test_idempotent_side_effect_passes(self):
@@ -94,3 +115,44 @@ class AssertIdempotentTests(TestCase):
             assert_idempotent(append_in_memory, widget,
                               fields=['kwargs_seen'], refresh_from_db=False)
         self.assertIn("kwargs_seen: ['x'] -> ['x', 'x']", str(ctx.exception))
+
+    def test_a_marker_on_the_object_does_not_hide_a_repeat(self):
+        self.addCleanup(SEEN_OBJECTS.clear)
+        widget = Widget.objects.create()
+        entries = Widget.objects.filter(status='entry')
+        with self.assertRaises(AssertionError) as ctx:
+            assert_idempotent(add_entry_once_for_this_object, widget, capture=lambda i: entries.count())
+        self.assertIn('capture(): 1 -> 2', str(ctx.exception))
+        first, second = SEEN_OBJECTS
+        self.assertIs(first, widget)
+        self.assertIsNot(second, widget)
+        self.assertEqual((second.pk, type(second)), (widget.pk, Widget))
+
+    def test_a_condition_saved_on_the_row_passes(self):
+        widget = Widget.objects.create()
+        entries = Widget.objects.filter(status='entry')
+        assert_idempotent(add_entry_once_for_this_row, widget, fields=['se_log'], capture=lambda i: entries.count())
+        self.assertEqual(entries.count(), 1)
+        self.assertEqual(widget.se_log, 'entry added')
+
+    def test_the_same_object_is_used_twice_without_refresh(self):
+        self.addCleanup(SEEN_OBJECTS.clear)
+        widget = Widget.objects.create()
+        entries = Widget.objects.filter(status='entry')
+        assert_idempotent(add_entry_once_for_this_object, widget, capture=lambda i: entries.count(),
+                          refresh_from_db=False)
+        self.assertEqual(SEEN_OBJECTS, [widget, widget])
+        self.assertIs(SEEN_OBJECTS[1], widget)
+
+
+class AssertIdempotentDatabaseTests(TestCase):
+    databases = {'default', 'other'}
+
+    def test_the_second_copy_comes_from_the_database_of_the_record(self):
+        self.addCleanup(SEEN_OBJECTS.clear)
+        widget = Widget.objects.using('other').create()
+        entries = Widget.objects.using('other').filter(status='entry')
+        with self.assertRaises(AssertionError):
+            assert_idempotent(add_entry_once_for_this_object, widget, capture=lambda i: entries.count())
+        self.assertEqual([seen._state.db for seen in SEEN_OBJECTS], ['other', 'other'])
+        self.assertFalse(Widget.objects.using('default').exists())

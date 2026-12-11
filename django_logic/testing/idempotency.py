@@ -26,7 +26,13 @@ def assert_idempotent(fn, instance, *, fields=None, capture=None,
     be idempotent — this pins that contract for one side-effect the way a
     consumer would otherwise hand-roll ("call twice, compare").
 
-    The observation is the named ``fields`` read off ``instance`` (refreshed
+    The second application receives a new copy of the row, loaded from the
+    database of ``instance``, as a retry on a worker does. A marker that the
+    first application left on the Python object therefore cannot hide a repeat.
+    With ``refresh_from_db=False`` both applications receive ``instance``
+    itself; use it for an object that is not a saved model.
+
+    The observation is the named ``fields`` read off the instance (refreshed
     from the DB first unless ``refresh_from_db=False``) plus, when given, the
     result of ``capture(instance)`` — use ``capture`` for effects the
     instance's own columns can't see (related-row counts, mock call_counts).
@@ -44,18 +50,24 @@ def assert_idempotent(fn, instance, *, fields=None, capture=None,
             'capture=callable — with neither, nothing is observed and the '
             'assertion would pass vacuously.')
 
-    def observe():
+    def observe(observed):
         if refresh_from_db:
-            instance.refresh_from_db()
-        obs = {field: getattr(instance, field) for field in fields}
+            observed.refresh_from_db()
+        obs = {field: getattr(observed, field) for field in fields}
         if capture is not None:
-            obs['capture()'] = capture(instance)
+            obs['capture()'] = capture(observed)
         return copy.deepcopy(obs)
 
     fn(instance, **kwargs)
-    first = observe()
-    fn(instance, **kwargs)
-    second = observe()
+    first = observe(instance)
+    again = instance
+    if refresh_from_db:
+        again = type(instance)._base_manager.using(instance._state.db).get(pk=instance.pk)
+    fn(again, **kwargs)
+    second = observe(again)
+    if refresh_from_db:
+        # The caller's object shows the saved result of both applications.
+        instance.refresh_from_db()
 
     if first != second:
         name = getattr(fn, '__name__', repr(fn))
