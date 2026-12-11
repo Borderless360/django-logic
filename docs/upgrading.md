@@ -10,6 +10,7 @@ Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
 ## From 6.1.2
 
 This release adds no migration and no setting. Old and new processes can run together during the upgrade.
+Reserve one more database connection for each worker. A maintenance pass now holds its lock on a second connection.
 
 Some log lines change:
 

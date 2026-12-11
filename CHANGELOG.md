@@ -39,6 +39,14 @@
   Cleanup now deletes that failure together with the later job. A failure that no later job resolved stays.
 - The queue report asked for a row lock on each deferred job of a queue (#472).
   It now skips a job whose last attempt ended with a deferral.
+- Each new job woke every worker, and each worker then ran a job selection. A worker that does not serve the queue of the job did the same.
+  The notification now names the queue, and a worker that serves other queues keeps waiting.
+  A notification without a queue name still wakes every worker, so workers and producers of 6.x can run together with this release.
+- Each worker ran its own maintenance pass every minute, so several workers repeated the same checks.
+  One maintenance pass now runs for a database at a time. A pass takes a PostgreSQL advisory lock, and a pass that finds the lock taken stops.
+  A pass announces itself, and the other workers then wait one more interval. A database gets one pass a minute.
+  A worker that cannot listen, for example behind transaction pooling, still starts its own pass.
+  A pass holds the lock on a second connection. Reserve one more database connection for each worker.
 - A superseded job wrote an ERROR line. The library expects this result when the business state changes while a job waits.
   The line is now a WARNING. `completion_kind` and the `[superseded]` text in `last_error_message` do not change.
 - Removed: the check that refused a job argument dictionary with the key `__dl_type__`.

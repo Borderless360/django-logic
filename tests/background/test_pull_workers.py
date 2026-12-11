@@ -403,15 +403,15 @@ class WaitListenTests(TestCase):
     connection and remembers that it did."""
 
     def test_listen_is_issued_once_for_the_connection(self):
-        from django_logic.background.pull import NOTIFY_CHANNEL
+        from django_logic.background.pull import MAINTENANCE_CHANNEL, NOTIFY_CHANNEL
 
         raw = _RawConnection()
         _wait_with(_Wrapper(raw), times=3)
 
-        self.assertEqual(raw.statements, [f'LISTEN {NOTIFY_CHANNEL}'])
+        self.assertEqual(raw.statements, [f'LISTEN {NOTIFY_CHANNEL}', f'LISTEN {MAINTENANCE_CHANNEL}'])
 
     def test_a_new_connection_listens_again(self):
-        from django_logic.background.pull import NOTIFY_CHANNEL
+        from django_logic.background.pull import MAINTENANCE_CHANNEL, NOTIFY_CHANNEL
 
         wrapper = _Wrapper(_RawConnection())
         _wait_with(wrapper)
@@ -420,7 +420,7 @@ class WaitListenTests(TestCase):
         _wait_with(wrapper)
 
         self.assertEqual(
-            wrapper.connection.statements, [f'LISTEN {NOTIFY_CHANNEL}'],
+            wrapper.connection.statements, [f'LISTEN {NOTIFY_CHANNEL}', f'LISTEN {MAINTENANCE_CHANNEL}'],
         )
 
     def test_a_wait_that_listens_logs_nothing(self):
@@ -491,3 +491,89 @@ class NotificationWakeUpTests(TransactionTestCase):
         waited = time.monotonic() - started
         # A wait that ignores the notification takes the whole timeout.
         self.assertLess(waited, 5.0)
+
+    def _notify_later(self, queue_name, seconds=0.3):
+        import time
+
+        from django_logic.background.pull import notify_workers
+
+        def notify_from_another_connection():
+            try:
+                time.sleep(seconds)
+                notify_workers(queue_name)
+            finally:
+                connections.close_all()
+
+        notifier = threading.Thread(target=notify_from_another_connection)
+        notifier.start()
+        self.addCleanup(notifier.join)
+
+    def test_a_notification_names_its_queue(self):
+        from django_logic.background.pull import NOTIFY_CHANNEL, _wait_for_work
+
+        _wait_for_work(0.01)
+        self._notify_later('django_logic.critical')
+
+        self.assertEqual(_wait_for_work(10.0), [(NOTIFY_CHANNEL, 'django_logic.critical')])
+        self.assertEqual(_wait_for_work(0.05), [])
+
+    def test_a_notification_for_another_queue_does_not_end_the_wait(self):
+        import time
+
+        from django_logic.background.pull import _wait_for_queues, _wait_for_work
+
+        _wait_for_work(0.01)
+        for queue_name, wakes in (('django_logic.slow', False), ('django_logic.critical', True), ('', True)):
+            with self.subTest(queue_name=queue_name):
+                self._notify_later(queue_name, seconds=0.2)
+                started = time.monotonic()
+                _wait_for_queues(['django_logic.critical'], 1.5)
+                waited = time.monotonic() - started
+                if wakes:
+                    self.assertLess(waited, 1.2)
+                else:
+                    self.assertGreaterEqual(waited, 1.4)
+
+    def test_a_worker_selects_nothing_for_a_job_of_another_queue(self):
+        import time
+        from unittest.mock import patch
+
+        from django_logic.background import pull
+
+        selections = []
+        stop = threading.Event()
+        claim_next = pull.claim_next
+
+        def counted(queues, **kwargs):
+            selections.append(time.monotonic())
+            return claim_next(queues, **kwargs)
+
+        def run():
+            try:
+                pull.run_worker(['django_logic.slow'], stop_requested=stop.is_set)
+            finally:
+                connections.close_all()
+
+        def wait_for(count):
+            limit = time.monotonic() + 5
+            while len(selections) < count:
+                self.assertLess(time.monotonic(), limit, f'The worker made {len(selections)} selections, not {count}.')
+                time.sleep(0.02)
+
+        with patch.object(pull, 'claim_next', counted), patch.object(pull, '_start_attempt'), \
+                patch.object(pull, 'POLL_SECONDS', 30):
+            worker = threading.Thread(target=run)
+            worker.start()
+            try:
+                wait_for(1)
+                time.sleep(0.5)  # the worker now waits for a notification
+                Widget.objects.create(status='draft').process.fulfil()  # a job of the critical queue
+                time.sleep(1.0)
+                self.assertEqual(len(selections), 1, 'A job of another queue must not start a selection.')
+                Widget.objects.create(status='fulfilled').process.generate_export()  # a job of the slow queue
+                wait_for(2)
+            finally:
+                stop.set()
+                pull.notify_workers('django_logic.slow')
+                worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())

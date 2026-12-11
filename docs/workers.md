@@ -40,6 +40,7 @@ Each job runs in a separate process. The worker records crashes and stops
 jobs that exceed their declared timeout. The job row remains the source for recovery.
 
 Submission sends a `LISTEN/NOTIFY` notification after committing the job.
+The notification names the queue of the job. A worker that does not serve that queue keeps waiting.
 A lost notification costs at most the normal polling interval; the saved job remains available.
 Transaction pooling uses that polling interval because it cannot keep a session subscribed to notifications.
 
@@ -74,9 +75,10 @@ need SLA isolation, not to buy parallelism.
 **Connections.** Each running attempt normally holds one database connection.
 An `atomic=False` attempt uses two: one locks its job, while the other saves
 model writes independently. Applications may open additional connections. Budget
-`workers × (concurrency + 2)` connections per queue group for atomic jobs.
-For `atomic=False` jobs, budget `workers × (2 × concurrency + 2)`. The two extras
-are the worker's LISTEN connection and its separate maintenance process.
+`workers × (concurrency + 3)` connections per queue group for atomic jobs.
+For `atomic=False` jobs, budget `workers × (2 × concurrency + 3)`. The three extras
+are the worker's LISTEN connection and the two connections of its maintenance process.
+Maintenance holds one connection for its lock and one for its checks.
 Add any connections that consumer callbacks open. Keep the total under the
 database plan's cap, or under the pgbouncer pool size. A worker that
 cannot connect logs and retries; a database at its cap refuses the web
@@ -236,7 +238,12 @@ It cannot override a saved deferral or be combined with `--queues`.
 ## Periodic maintenance
 
 The worker starts one maintenance process once a minute, with a 60-second limit.
-Nothing else needs a schedule. Reserve its database connection as described under sizing.
+Nothing else needs a schedule. Reserve its database connections as described under sizing.
+
+One maintenance pass runs for a database at a time. A pass takes a PostgreSQL advisory lock, and a pass that finds the lock taken stops.
+A pass announces itself to the other workers, and they wait one more interval before their own pass.
+So a database gets one pass a minute, with one worker or with many.
+A worker behind transaction pooling cannot listen. It starts its own pass each minute, and the lock still stops a pass that overlaps another.
 The worker continues enforcing job timeouts while maintenance runs application callbacks.
 If a pass stops, the next pass checks the remaining unfinished jobs.
 Optional callbacks for completed jobs are not retried.

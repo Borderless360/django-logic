@@ -16,13 +16,14 @@ The claim's WHERE clause is the retry rule:
 * a lost job connection releases its row lock. A recently claimed job
   whose worker never started can be claimed again after five seconds.
 
-``LISTEN/NOTIFY`` is the wake-up: enqueue fires one payload-free
-notification after commit, and a waiting worker asks the database at
-once instead of at the next poll. A lost notification costs one poll
-interval — the row waits in the database either way. The wake-up exists
-for pickup latency on a direct Postgres connection; pgbouncer
-transaction pooling rejects LISTEN, and there the worker falls back to
-the poll floor.
+``LISTEN/NOTIFY`` is the wake-up: enqueue fires one notification after
+commit, and its payload names the queue. A waiting worker that serves
+the queue asks the database at once instead of at the next poll. A
+worker that serves other queues keeps waiting. A lost notification costs
+one poll interval — the row waits in the database either way. The
+wake-up exists for pickup latency on a direct Postgres connection;
+pgbouncer transaction pooling rejects LISTEN, and there the worker falls
+back to the poll floor.
 
 Each attempt runs in a separate job process. A failure in that process
 does not stop the worker. ``--concurrency`` says how many job processes a
@@ -30,6 +31,8 @@ worker runs at a time; the default of one keeps the worker sequential.
 
 The worker runs periodic maintenance in one separate process with a time limit.
 The worker can check running jobs while maintenance runs application callbacks.
+One maintenance pass runs for a database at a time. A pass announces itself, and
+the other workers then wait one more interval, so the workers share one pass a minute.
 """
 from __future__ import annotations
 
@@ -47,10 +50,16 @@ from django.db import DEFAULT_DB_ALIAS, Error, close_old_connections, connection
 from django_logic.logger import logger
 from django_logic.database import set_local_timeouts
 from django_logic.background import reporting
-#: One channel for every queue. The notification carries no payload and
-#: means only "ask the database now"; the claim's queue filter does the
-#: routing, so per-queue channels would buy nothing.
+#: One channel for every queue. The payload names the queue of the new job,
+#: so a worker that does not serve it keeps waiting. A notification without
+#: a payload means "every queue"; a worker of an earlier version sends it.
 NOTIFY_CHANNEL = 'django_logic_work'
+
+#: A maintenance pass announces itself on this channel.
+MAINTENANCE_CHANNEL = 'django_logic_maintenance'
+
+#: The key of the advisory lock that a maintenance pass holds. A lock belongs to one database.
+MAINTENANCE_LOCK = 7407430920666744458
 
 #: The floor under LISTEN/NOTIFY: a worker asks the database at least
 #: this often even when no notification arrives.
@@ -78,12 +87,15 @@ SAFETY_NET_TIMEOUT_SECONDS = 60.0
 SAFETY_NET_STOP_SECONDS = 5.0
 
 
-def notify_workers() -> None:
-    """Tell every listening worker to ask the database now. Best effort:
-    a lost notification is covered by the poll floor."""
+def notify_workers(queue_name: str = '') -> None:
+    """Tell the listening workers of ``queue_name`` to ask the database now.
+
+    Without a queue name the notification is for every worker. Best effort:
+    a lost notification is covered by the poll floor.
+    """
     try:
         with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
-            cursor.execute(f'NOTIFY {NOTIFY_CHANNEL}')
+            cursor.execute('SELECT pg_notify(%s, %s)', [NOTIFY_CHANNEL, queue_name])
     except Exception as exc:
         logger.warning('pull: NOTIFY failed (the poll floor covers it): %s', exc)
 
@@ -488,6 +500,33 @@ def _record_attempt_error(pk: int, message: str) -> None:
         )
 
 
+@contextmanager
+def _maintenance_pass():
+    """Yield whether this process runs the maintenance pass. A pass that finds the lock taken stops.
+
+    The lock needs one transaction that stays open for the whole pass. A second
+    connection holds it, and the checks commit their own transactions on the first.
+    This lock works with transaction pooling.
+    """
+    if connections[DEFAULT_DB_ALIAS].vendor != 'postgresql':
+        yield True
+        return
+    from django_logic.background.non_atomic import _job_connection
+
+    with _job_connection() as alias, transaction.atomic(using=alias):
+        with connections[alias].cursor() as cursor:
+            cursor.execute('SELECT pg_try_advisory_xact_lock(%s)', [MAINTENANCE_LOCK])
+            mine = cursor.fetchone()[0]
+        if mine:
+            # The other workers wait one more interval, so a database gets one pass a minute.
+            try:
+                with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
+                    cursor.execute('SELECT pg_notify(%s, %s)', [MAINTENANCE_CHANNEL, ''])
+            except Exception as exc:
+                logger.warning('pull: the maintenance pass could not announce itself: %s', exc)
+        yield mine
+
+
 def _run_safety_nets(queues=(), *, hourly=False) -> None:
     """Complete jobs at the error limit, report jobs that never started,
     and remove old completed jobs. The worker schedules these checks.
@@ -500,16 +539,20 @@ def _run_safety_nets(queues=(), *, hourly=False) -> None:
         report_deferring_jobs,
     )
 
-    for step in (
-        detect_stuck_transitions,
-        *((report_deferring_jobs,) if hourly else ()),
-        cleanup_completed_transitions,
-    ):
-        try:
-            step()
-        except Exception as exc:
-            logger.error('pull: maintenance %s failed: %s',
-                         getattr(step, '__name__', step), exc)
+    with _maintenance_pass() as mine:
+        if not mine:
+            logger.debug('pull: another maintenance pass runs for this database. This pass stops.')
+            return
+        for step in (
+            detect_stuck_transitions,
+            *((report_deferring_jobs,) if hourly else ()),
+            cleanup_completed_transitions,
+        ):
+            try:
+                step()
+            except Exception as exc:
+                logger.error('pull: maintenance %s failed: %s',
+                             getattr(step, '__name__', step), exc)
 
 
 def _report_safety_net_result(attempt: _Attempt, exit_code: int) -> None:
@@ -527,8 +570,33 @@ def _report_safety_net_result(attempt: _Attempt, exit_code: int) -> None:
         )
 
 
-def _wait_for_work(timeout: float) -> None:
+def _wait_for_queues(queues, timeout: float) -> float | None:
+    """Wait until a job arrives for one of ``queues`` or ``timeout`` passes.
+
+    A notification for another queue does not end the wait, so that worker
+    selects nothing for it. Return the time when another worker announced a
+    maintenance pass during this wait, or ``None``.
+    """
+    deadline = time.monotonic() + timeout
+    maintenance_at = None
+    while True:
+        heard = _wait_for_work(max(0.0, deadline - time.monotonic()))
+        now = time.monotonic()
+        # No list: the connection cannot listen, and the poll interval has passed.
+        if not isinstance(heard, list):
+            return maintenance_at
+        if any(channel == MAINTENANCE_CHANNEL for channel, payload in heard):
+            maintenance_at = now
+        if (not heard or now >= deadline
+                or any(channel == NOTIFY_CHANNEL and (not payload or payload in queues) for channel, payload in heard)):
+            return maintenance_at
+
+
+def _wait_for_work(timeout: float) -> list | None:
     """Sleep until a notification arrives or ``timeout`` passes.
+
+    Return the ``(channel, payload)`` pairs that arrived. The list is empty
+    after a timeout. The result is ``None`` when the connection cannot listen.
 
     Holds one LISTEN connection per worker process. ``LISTEN`` lasts for
     the session, so it is issued once per connection, not per wait.
@@ -557,24 +625,26 @@ def _wait_for_work(timeout: float) -> None:
         if getattr(connection, '_django_logic_listening', None) is not raw:
             with raw.cursor() as cursor:
                 cursor.execute(f'LISTEN {NOTIFY_CHANNEL}')
+                cursor.execute(f'LISTEN {MAINTENANCE_CHANNEL}')
             connection._django_logic_listening = raw
         if hasattr(raw, 'poll'):
             # psycopg 2. A notification that arrived during earlier
             # statements already sits in the list, so check it before
             # sleeping on the socket.
             raw.poll()
-            if raw.notifies:
-                del raw.notifies[:]
-                return
-            select.select([raw], [], [], timeout)
-            raw.poll()
+            if not raw.notifies:
+                select.select([raw], [], [], timeout)
+                raw.poll()
+            heard = [(notification.channel, notification.payload) for notification in raw.notifies]
             del raw.notifies[:]
-        else:
-            # psycopg 3 (3.2 or later). The generator returns at the
-            # first notification or when the timeout passes, and it
-            # consumes what it yields, so nothing accumulates.
-            for _ in raw.notifies(timeout=timeout, stop_after=1):
-                pass
+            return heard
+        # psycopg 3 (3.2 or later). The generator returns at the
+        # first notification or when the timeout passes, and it
+        # consumes what it yields, so nothing accumulates.
+        return [
+            (notification.channel, notification.payload)
+            for notification in raw.notifies(timeout=timeout, stop_after=1)
+        ]
     except cannot_listen as exc:
         logger.warning(
             'pull: the notification wait failed (%s); sleeping the poll '
@@ -602,7 +672,8 @@ def run_worker(
     connection cap (see docs/workers.md).
 
     One additional process runs maintenance with a 60-second limit.
-    It does not use an attempt slot. Reserve a connection for it too.
+    It does not use an attempt slot. Reserve two connections for it:
+    one holds the lock of the pass, and one runs the checks.
 
     ``forever=False`` drains what is claimable now, waits for the
     attempts it started, runs maintenance, and returns. Tests can use it
@@ -724,4 +795,8 @@ def run_worker(
         delay = BUSY_POLL_SECONDS if attempts or pending else POLL_SECONDS
         if pending:
             delay = min(delay, max(0.0, pending[0].next_retry_at - time.monotonic()))
-        _wait_for_work(_poll_delay(attempts, delay))
+        maintenance_at = _wait_for_queues(queues, _poll_delay(attempts, delay))
+        if maintenance_at is not None:
+            # Another worker runs the maintenance pass of this interval and of this hour.
+            last_safety_net = maintenance_at
+            last_report_hour = _hour()

@@ -147,7 +147,7 @@ class Command(BaseCommand):
             )
         TransitionMessage.objects.filter(pk=pk, is_completed=False).update(
             last_error_dt=None, modified=timezone.now())
-        notify_workers()
+        notify_workers(row.queue_name)
         self.stdout.write(
             f'TransitionMessage#{pk}: the retry wait is cleared and the '
             f'workers are notified. A worker claims it next, once one '
