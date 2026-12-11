@@ -505,7 +505,7 @@ class NonAtomicProviderTests(TransactionTestCase):
 
     def test_different_model_database_is_refused_before_enqueue(self):
         self.widget._state.db = 'other'
-        with self.assertRaisesMessage(ImproperlyConfigured, 'default PostgreSQL'):
+        with self.assertRaisesMessage(ImproperlyConfigured, 'needs its record on the default database'):
             self.enqueue()
         self.assertFalse(TransitionMessage.objects.exists())
         self.assertEqual(self.request_count(), 0)

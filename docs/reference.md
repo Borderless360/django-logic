@@ -57,6 +57,7 @@ Background jobs accept those business options and add the following:
 | `fairness_key` | `None` | A string or `fn(instance, **kwargs)` that returns the group between which workers take turns. |
 
 Background jobs cannot use `lock=False`. The job and its accepted state must be saved together.
+They are saved on the default database. A call for a record of another database raises `ImproperlyConfigured`.
 See [background jobs](background-jobs.md) for preparation and deferral examples.
 See [locks and transactions](transactions.md) before selecting transaction behavior.
 

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.db import DEFAULT_DB_ALIAS, router, transaction
+from django.db import transaction
 from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Window
 from django.db.models.functions import RowNumber
 from django.utils import timezone
@@ -246,8 +246,7 @@ def cleanup_completed_transitions() -> int:
     earlier progress. A caller's outer transaction still controls its commit.
     """
     cutoff = timezone.now() - timedelta(days=conf.cleanup_days())
-    alias = router.db_for_write(TransitionMessage) or DEFAULT_DB_ALIAS
-    completed = TransitionMessage.objects.using(alias).filter(is_completed=True)
+    completed = TransitionMessage.objects.filter(is_completed=True)
     # ended_in_failure, not an errors_count comparison: a permanent failure
     # completes at one error, and a retried success can carry several, so
     # the count cannot tell them apart. Every terminal-failure path sets
@@ -263,8 +262,8 @@ def cleanup_completed_transitions() -> int:
     )).filter(position__gt=1).values('pk')
     # Age alone decides for a job that did not fail, so this read skips every kept failure.
     deleted = (
-        _delete_in_batches(completed.filter(ended_in_failure=False, modified__lt=cutoff), alias, resolved=failures)
-        + _delete_in_batches(failures.filter(modified__lt=cutoff, pk__in=replaced), alias)
+        _delete_in_batches(completed.filter(ended_in_failure=False, modified__lt=cutoff), resolved=failures)
+        + _delete_in_batches(failures.filter(modified__lt=cutoff, pk__in=replaced))
     )
     if deleted:
         logger.info(f'cleanup_completed_transitions: deleted {deleted} rows')
@@ -274,7 +273,7 @@ def cleanup_completed_transitions() -> int:
 _JOB_KEY = ('app_label', 'model_name', 'instance_id', 'process_name')
 
 
-def _delete_in_batches(eligible, alias, *, resolved=None) -> int:
+def _delete_in_batches(eligible, *, resolved=None) -> int:
     """Delete the eligible jobs oldest first. Each batch commits separately.
 
     ``resolved`` holds the kept failures. A batch also deletes the failures
@@ -282,7 +281,7 @@ def _delete_in_batches(eligible, alias, *, resolved=None) -> int:
     """
     deleted = 0
     while True:
-        with transaction.atomic(using=alias):
+        with transaction.atomic():
             message_ids = list(
                 eligible.select_for_update(skip_locked=True).order_by('modified', 'pk')
                 .values_list('pk', flat=True)[:_CLEANUP_BATCH_SIZE]
@@ -290,14 +289,14 @@ def _delete_in_batches(eligible, alias, *, resolved=None) -> int:
             if not message_ids:
                 break
             if resolved is not None:
-                deleted += _delete_resolved_failures(resolved, message_ids, alias)
+                deleted += _delete_resolved_failures(resolved, message_ids)
             # Recheck eligibility because a row can change after selection.
             _, counts = eligible.filter(pk__in=message_ids).delete()
         deleted += counts.get(TransitionMessage._meta.label, 0)
     return deleted
 
 
-def _delete_resolved_failures(failures, later_job_ids, alias) -> int:
+def _delete_resolved_failures(failures, later_job_ids) -> int:
     """Delete the failures that came before one of these jobs of the same instance and process.
 
     The read starts from the jobs of one batch and uses the failure index.
@@ -307,7 +306,7 @@ def _delete_resolved_failures(failures, later_job_ids, alias) -> int:
         completed_at__lt=OuterRef('completed_at'), **{name: OuterRef(name) for name in _JOB_KEY},
     )
     resolving = (
-        TransitionMessage.objects.using(alias).filter(pk__in=later_job_ids).filter(Exists(earlier_failure))
+        TransitionMessage.objects.filter(pk__in=later_job_ids).filter(Exists(earlier_failure))
         .values(*_JOB_KEY).annotate(latest=Max('completed_at')).order_by()
     )
     deleted = 0

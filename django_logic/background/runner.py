@@ -55,7 +55,7 @@ from typing import Any
 
 from django.apps import apps
 from django.conf import settings
-from django.db import DEFAULT_DB_ALIAS, DatabaseError, OperationalError, connections, router, transaction
+from django.db import DEFAULT_DB_ALIAS, DatabaseError, OperationalError, connections, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -413,11 +413,9 @@ def _retry_failure_record(job, error):
 def _record_required_failure(job, transition, state, kwargs, exception, *, measure_duration):
     """Save the application outcome and failed job together, or leave both for recovery."""
     _mark_failure_pending(job)
-    using = job._state.db or DEFAULT_DB_ALIAS
+    using = DEFAULT_DB_ALIAS
 
     def record():
-        if using != DEFAULT_DB_ALIAS or state.instance._state.db != DEFAULT_DB_ALIAS:
-            raise RuntimeError('record_failure requires business writes and the job on the default database.')
         with state.protected():
             state.instance.refresh_from_db(using=using)
             selected = _selected_state(job, state)
@@ -478,7 +476,7 @@ def _complete_terminal_failure(
     """
     try:
         # A failed business-row check must not discard the job's recorded error.
-        with transaction.atomic(using=using or state.instance._state.db or DEFAULT_DB_ALIAS), state.protected():
+        with transaction.atomic(using=using or DEFAULT_DB_ALIAS), state.protected():
             selected = _selected_state(transition_message, state)
             matches, expected, current = _state_guard_matches(transition, state, selected)
             write_error = None
@@ -637,9 +635,7 @@ def _run_atomic_state(transition_message, transition, state, instance, kwargs, d
             with state.protected():
                 return _complete_after_side_effects(transition_message, transition, state, kwargs, source)
         try:
-            return _run_in_savepoint(
-                instance._state.db or DEFAULT_DB_ALIAS, execute_and_complete,
-            )
+            return _run_in_savepoint(DEFAULT_DB_ALIAS, execute_and_complete)
         except Exception as error:
             transition_message.refresh_from_db(using=transition_message._state.db)
             instance.refresh_from_db(using=instance._state.db, fields=[state.field_name])
@@ -786,7 +782,7 @@ def _execute_attempt(instance, transition, state, kwargs):
             )
             command(instance, **kwargs)
 
-    _run_in_savepoint(instance._state.db or DEFAULT_DB_ALIAS, run_commands)
+    _run_in_savepoint(DEFAULT_DB_ALIAS, run_commands)
 
 
 def _handle_restore_failure(
@@ -1024,7 +1020,7 @@ def _restore(transition_message: TransitionMessage):
         # retries. Framework code that reloads by pk must ignore default
         # manager filters, as Django does for related objects.
         # A replica may not yet contain this record or its latest state.
-        instance = model._base_manager.using(router.db_for_write(model)).get(
+        instance = model._base_manager.using(DEFAULT_DB_ALIAS).get(
             pk=transition_message.instance_id,
         )
     except model.DoesNotExist as exc:

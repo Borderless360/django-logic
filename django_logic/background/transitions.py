@@ -45,6 +45,21 @@ from django_logic.state import State
 from django_logic.transition import Transition, _refuse_engine_param_kwargs, _report_end, _run_after_call
 
 
+def require_default_database(action_name, instance):
+    """Refuse a record that another database holds, before any write.
+
+    The job and the business change commit in one transaction on the default database.
+    """
+    database = instance._state.db or DEFAULT_DB_ALIAS
+    write_database = router.db_for_write(type(instance), instance=instance)
+    if database != DEFAULT_DB_ALIAS or write_database != DEFAULT_DB_ALIAS:
+        raise ImproperlyConfigured(
+            f"BackgroundTransition '{action_name}' needs its record on the default database. "
+            f'The job and the business change commit together there. This record uses {database!r}, '
+            f'and its writes go to {write_database!r}. Load the record from the default database.'
+        )
+
+
 class BackgroundTransition(Transition):
     """Transition that runs its side-effects on a worker process.
 
@@ -64,7 +79,7 @@ class BackgroundTransition(Transition):
           remains locked on a separate PostgreSQL connection. Final state
           and job completion still commit together. Provider calls need
           durable receipts or provider idempotency keys before enabling it.
-          Only the default PostgreSQL database is supported. Inline sync
+          Reads of the model must also use the default PostgreSQL database. Inline sync
           execution requires autocommit, except in the test runtime, where
           the job joins the caller's transaction; pull enqueue may use one.
         - ``queue`` — the queue name this transition's row carries.
@@ -181,11 +196,7 @@ class BackgroundTransition(Transition):
         # Before the lock, and before the kwargs are serialized into a row
         # the worker would fail on for the same reason.
         _refuse_engine_param_kwargs(self.action_name, kwargs)
-        if self._required_failure_recorder is not None and (
-            (state.instance._state.db or DEFAULT_DB_ALIAS) != DEFAULT_DB_ALIAS
-            or router.db_for_write(type(state.instance), instance=state.instance) != DEFAULT_DB_ALIAS
-        ):
-            raise ImproperlyConfigured('record_failure requires business writes and jobs on the default database.')
+        require_default_database(self.action_name, state.instance)
         if not all(isinstance(kwargs.get(key), str) and kwargs[key]
                    for key in ('process_class', 'owning_process_class')) or not state.field_name:
             raise ImproperlyConfigured(
@@ -264,12 +275,10 @@ class BackgroundTransition(Transition):
         Refuse an existing unfinished job before creating a new one.
         The caller holds the business-row lock on PostgreSQL.
         """
-        state_using = state.instance._state.db
-        using = router.db_for_write(TransitionMessage) or DEFAULT_DB_ALIAS
-        rows = TransitionMessage.objects.using(using)
-        with transaction.atomic(using=using):
+        rows = TransitionMessage.objects
+        with transaction.atomic():
             # Do not wait on a job while holding its business row.
-            if TransitionMessage.objects.using(using).filter(
+            if rows.filter(
                 **TransitionMessage.instance_key(state.instance, state.process_name), is_completed=False,
             ).exists():
                 raise AlreadyInProgress(f"Another background transition is already in progress for process '{state.process_name}'.",
@@ -311,7 +320,7 @@ class BackgroundTransition(Transition):
             )
             if self.in_progress_state:
                 # Model constraint errors must not appear as duplicate jobs.
-                state.set_state(self.in_progress_state, using=state_using)
+                state.set_state(self.in_progress_state)
                 transition_logger.debug(
                     '%s %s %s', kwargs.get('tr_id'), TransitionEventType.SET_STATE.value, self.in_progress_state,
                 )

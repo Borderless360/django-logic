@@ -27,6 +27,11 @@
   The record now carries `failure_types`: the class name of the last failure and the names of its base classes.
   Every failed job saves these names in `TransitionMessage.failure_types`, with or without `record_failure`.
   A job whose process stopped without an exception saves an empty list. `failure_type` does not change.
+- A background submission for a record that was loaded from another database saved its job on the default database (#459).
+  A rollback on the other database kept the job, and a worker then changed the record with the same primary key on the default database.
+  The submission now raises `ImproperlyConfigured` before any write, for every background transition.
+  The job table and the business changes of background transitions use the default database only.
+  A worker restores the record of a job from the default database. Synchronous transitions still use the database of their record.
 - A job that deferred again and again had no report, and its record refused other transitions of that process.
   Maintenance now writes one WARNING an hour for each queue and transition whose jobs still defer more than 24 hours after their first start.
   The line gives the number of jobs, the oldest job, its deferral count and its last reason. The report changes no job.

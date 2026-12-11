@@ -129,10 +129,11 @@ class Process:
         user = kwargs.get('user')
         declarations = _action_declarations(type(self)).get(action_name, ())
         if self.state.instance._state.db not in (None, DEFAULT_DB_ALIAS) and all(
-            declaration.is_background and not declaration.atomic for declaration, owner in declarations
+            declaration.is_background for declaration, owner in declarations
         ):
-            from django_logic.background.non_atomic import validate_non_atomic
-            validate_non_atomic(self.state.instance, require_autocommit=False)
+            # Refuse before the call locks a record of another database.
+            from django_logic.background.transitions import require_default_database
+            require_default_database(action_name, self.state.instance)
         selected = None
         has_unlocked = any(not declaration.lock for declaration, owner in declarations)
         if has_unlocked:

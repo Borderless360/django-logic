@@ -42,8 +42,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from django.db import (DEFAULT_DB_ALIAS, Error, close_old_connections, connections, router,
-                       transaction)
+from django.db import DEFAULT_DB_ALIAS, Error, close_old_connections, connections, transaction
 
 from django_logic.logger import logger
 from django_logic.database import set_local_timeouts
@@ -82,11 +81,8 @@ SAFETY_NET_STOP_SECONDS = 5.0
 def notify_workers() -> None:
     """Tell every listening worker to ask the database now. Best effort:
     a lost notification is covered by the poll floor."""
-    from django_logic.background.models import TransitionMessage
-
-    alias = router.db_for_write(TransitionMessage) or DEFAULT_DB_ALIAS
     try:
-        with connections[alias].cursor() as cursor:
+        with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
             cursor.execute(f'NOTIFY {NOTIFY_CHANNEL}')
     except Exception as exc:
         logger.warning('pull: NOTIFY failed (the poll floor covers it): %s', exc)
@@ -101,8 +97,7 @@ def claim_next(queues: list[str], *, exclude_pks=()) -> int | None:
     from django_logic.background.fairness import claim_fair
     from django_logic.background.models import TransitionMessage
 
-    alias = router.db_for_write(TransitionMessage) or DEFAULT_DB_ALIAS
-    rows = TransitionMessage.ready_to_start(_claimable(queues).using(alias))
+    rows = TransitionMessage.ready_to_start(_claimable(queues))
     if exclude_pks:
         rows = rows.exclude(pk__in=exclude_pks)
     return claim_fair(rows)
@@ -471,9 +466,8 @@ def _record_attempt_error(pk: int, message: str) -> None:
 
     from django_logic.background.models import TransitionMessage, db_safe_text
 
-    alias = router.db_for_write(TransitionMessage) or DEFAULT_DB_ALIAS
-    rows = TransitionMessage.objects.using(alias).filter(pk=pk)
-    with _supervisor_transaction(alias):
+    rows = TransitionMessage.objects.filter(pk=pk)
+    with _supervisor_transaction(DEFAULT_DB_ALIAS):
         job = rows.select_for_update(nowait=True).values('pk', 'failure_pending').first()
         now = timezone.now()
         if job and job['failure_pending']:
@@ -547,10 +541,7 @@ def _wait_for_work(timeout: float) -> None:
     driver or socket error degrades. Anything else is raised, so a
     defect in this function cannot run unseen.
     """
-    from django_logic.background.models import TransitionMessage
-
-    alias = router.db_for_write(TransitionMessage) or DEFAULT_DB_ALIAS
-    connection = connections[alias]
+    connection = connections[DEFAULT_DB_ALIAS]
     # The LISTEN and the wait run on the raw connection, so they raise
     # the driver's own errors, not the ones Django wraps. The degraded
     # path names both, and OSError for a socket select cannot wait on.
