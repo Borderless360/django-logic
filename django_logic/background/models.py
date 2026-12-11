@@ -66,6 +66,7 @@ class TransitionMessage(TimeStampedModel):
     is_completed = models.BooleanField(default=False)
     # Business work has ended; only its required failure record may still run.
     failure_pending = models.BooleanField(default=False, db_default=False)
+    # The class names of the last failure of a failed job. A job process that stopped saves none.
     # Names only: recovery never imports or reconstructs an exception from these values.
     failure_types = models.JSONField(default=list, blank=True, db_default=[])
     errors_count = models.PositiveIntegerField(default=0)
@@ -369,7 +370,7 @@ class TransitionMessage(TimeStampedModel):
             update_fields.append('failure_pending')
         if ended_in_failure:
             self.ended_in_failure = True
-            update_fields.append('ended_in_failure')
+            update_fields += ['ended_in_failure', 'failure_types']
         if measure_duration and self.started_at is not None:
             delta = now - self.started_at
             # Clamp to 0 to absorb clock skew; cap into PositiveIntegerField.

@@ -58,16 +58,39 @@ Set the level of `django-logic.transition` to DEBUG to read them.
 
 ## Report a job after its last failure
 
-The `django-logic.transition` logger writes one INFO record with `job_failure == 'final'` after
-the database commits a failed job. A Python logging filter or handler can use `job_model`,
-`job_process`, `job_transition` and `failure_type` (the exception class) to group an alert.
-The record contains no exception message, traceback, job arguments or record IDs.
-If maintenance finishes an interrupted job, the exception class is the one available to maintenance.
+The `django-logic.transition` logger writes one record with `job_failure == 'final'` after
+the database commits a failed job. It is an INFO record, so a handler that drops INFO records drops it.
+A Python logging filter or handler can use these fields to group an alert:
+
+| Field | Value |
+| --- | --- |
+| `job_model` | The model label, for example `shop.order`. |
+| `job_process` | The process name. |
+| `job_transition` | The action name. |
+| `failure_types` | The class name of the last failure, then the names of its base classes. |
+| `failure_type` | The class of the exception object in this process. |
+
+Use `failure_types` to find a failure by its class, for example `'shop.errors.StockUnavailable' in record.failure_types`.
+The names are the same when the job process completes the failure and when maintenance completes it.
+The job saves the same list in `TransitionMessage.failure_types`.
+The list is empty when the job process stopped before it raised an exception, for example after a timeout.
+Maintenance has no exception object, so its `failure_type` is the private class `_RecordedFailure`.
+
+The record contains no exception message, traceback, job arguments, job ID or record ID.
 Rolled-back writes, retried jobs, successful jobs and jobs overtaken by a state change emit no final failure.
 Delivery is best effort if the process stops or the reporting service is unavailable after commit.
 
 Earlier diagnostic lines that describe a background attempt's error carry `job_failure == 'attempt'`.
 An application that alerts only on final failures can keep those diagnostics in its own logs.
+
+These ERROR lines carry no `job_failure` field, so such an application still receives them:
+
+- the first failure of a `record_failure` function;
+- a failed callback or failure callback;
+- a failed write of `failed_state`, and a failed reload of the record after a rollback;
+- a failed cleanup of `JOB_CONTEXT`;
+- a failed side effect of a synchronous transition that runs outside a job;
+- every line of the `django-logic` logger, which the worker and maintenance write.
 
 ## Arguments and users in log records
 

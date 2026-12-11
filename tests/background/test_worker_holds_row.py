@@ -228,6 +228,37 @@ class HeldRowTests(TransactionTestCase):
         self.assertEqual(
             [record.levelname for record in logs.records], ['WARNING'])
 
+    def test_a_queue_of_deferred_jobs_costs_no_lock_checks_and_a_running_job_is_still_found(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        waiting = open_transition_message(
+            Widget.objects.create(status='fulfilling'), 'process', 'fulfil', queue_name='deferring',
+        )
+        TransitionMessage.objects.filter(pk=waiting.pk).update(created=timezone.now() - timedelta(minutes=30))
+        for _ in range(24):
+            deferred = open_transition_message(
+                Widget.objects.create(status='fulfilling'), 'process', 'fulfil',
+                queue_name='deferring', started_minutes_ago=60,
+            )
+            TransitionMessage.objects.filter(pk=deferred.pk).update(
+                deferral_count=1, last_deferred_at=timezone.now() - timedelta(minutes=59),
+                eligible_at=timezone.now() + timedelta(hours=6),
+            )
+        with CaptureQueriesContext(connection) as queries, self.assertLogs('django-logic', level='WARNING') as logs:
+            detect_stuck_transitions()
+        self.assertEqual([record.levelname for record in logs.records], ['ERROR'])
+        self.assertFalse([query['sql'] for query in queries if 'FOR UPDATE' in query['sql']])
+
+        running = open_transition_message(
+            Widget.objects.create(status='fulfilling'), 'process', 'fulfil',
+            queue_name='deferring', started_minutes_ago=25,
+        )
+        self._hold(running.pk)
+        with self.assertLogs('django-logic', level='WARNING') as logs:
+            detect_stuck_transitions()
+        self.assertEqual([record.levelname for record in logs.records], ['WARNING'])
+
     def test_a_held_old_row_is_retrying_not_stranded(self):
         widget = Widget.objects.create(status='fulfilling')
         row = open_transition_message(

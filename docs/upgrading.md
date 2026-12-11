@@ -23,6 +23,10 @@ Some log lines change:
 
 A dictionary in the job arguments can now contain the key `__dl_type__`. `State._get_hash()` no longer exists.
 
+A background transition now refuses a record that was loaded from another database than `default`.
+Load the record from the default database before the call. Synchronous transitions do not change.
+The final failure record has a new field, `failure_types`. Read it in place of `failure_type` to find a failure by its class.
+
 ## Adopting required failure records
 
 Apply migration 0025 using the bounded-wait procedure below, then upgrade the library on every worker before deploying

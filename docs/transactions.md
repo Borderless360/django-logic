@@ -12,6 +12,10 @@ A required side effect may call a synchronous action on another record or state 
 
 Submission locks the business row, checks the action and writes the job and its in-progress state in one transaction. For preparation that must commit with the job, enclose the application changes and the call in a Django `transaction.atomic()` block on the same database.
 
+The job table is on the default database, so a background transition needs its record there too.
+A call for a record that was loaded from another database raises `ImproperlyConfigured` before any write.
+A worker restores the record of a job from the default database. Ordinary reads can use a replica.
+
 A worker records a claim before starting its process. During execution it locks the job row. Required work in an ordinary attempt commits together with the target and completed job. A killed process rolls back its transaction and PostgreSQL releases its locks.
 
 A running job's side effect can call a synchronous transition on its own process. That call can select a result according to the job's inputs. The worker preserves the state chosen by the nested action when it completes its job. Other callers still encounter the unfinished-job guard.

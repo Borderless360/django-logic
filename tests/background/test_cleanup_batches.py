@@ -89,43 +89,6 @@ class CleanupBatchTests(TransactionTestCase):
                 self.assertTrue(TransitionMessage.objects.filter(pk=message_id).exists())
 
 
-class _CleanupRouter:
-    def db_for_read(self, model, **hints):
-        return 'default'
-
-    def db_for_write(self, model, **hints):
-        return 'other' if model is TransitionMessage else None
-
-
-@override_settings(DJANGO_LOGIC=dl_settings(TRANSITION_MESSAGE_CLEANUP_DAYS=7))
-class CleanupWriteAliasTests(TransactionTestCase):
-    databases = {'default', 'other'}
-
-    def test_selection_deletion_and_batch_commits_use_the_write_database(self):
-        default_ids = _old_messages(1)
-        other_ids = _old_messages(5, alias='other')
-
-        def reject_delete(sender, instance, using, **kwargs):
-            if using == 'other' and instance.pk == other_ids[2]:
-                raise RuntimeError('The later batch could not finish.')
-
-        post_delete.connect(reject_delete, sender=TransitionMessage)
-        try:
-            with override_settings(DATABASE_ROUTERS=[_CleanupRouter()]), \
-                    patch.object(safety_nets, '_CLEANUP_BATCH_SIZE', 2):
-                with self.assertRaisesRegex(RuntimeError, 'later batch'):
-                    safety_nets.cleanup_completed_transitions()
-        finally:
-            post_delete.disconnect(reject_delete, sender=TransitionMessage)
-        self.assertEqual(
-            list(TransitionMessage.objects.using('default').values_list('pk', flat=True)), default_ids,
-        )
-        self.assertEqual(
-            list(TransitionMessage.objects.using('other').order_by('pk').values_list('pk', flat=True)),
-            other_ids[2:],
-        )
-
-
 @requires_postgres
 @skipUnless(hasattr(os, 'fork'), 'needs os.fork')
 @override_settings(DJANGO_LOGIC=dl_settings(

@@ -43,27 +43,24 @@ def _pull_mode_with_background_bindings():
 @checks.register('django_logic')
 def check_pull_mode_database(app_configs, **kwargs):
     """Pull workers need PostgreSQL row locks and database notifications, so the
-    alias that stores ``TransitionMessage`` must use PostgreSQL
+    default database, which stores ``TransitionMessage``, must use PostgreSQL
     (``django_logic.pull_mode_needs_postgresql``). An install with no background transition
     bound never stores a row, so the rule does not apply to it."""
     from django.conf import settings
-    from django.db import connections, router
-
-    from django_logic.background.models import TransitionMessage
+    from django.db import DEFAULT_DB_ALIAS, connections
 
     if not _pull_mode_with_background_bindings():
         return []
     databases = getattr(settings, 'DATABASES', {}) or {}
-    alias = router.db_for_write(TransitionMessage) or 'default'
-    engine = (databases.get(alias) or {}).get('ENGINE', '')
-    if connections[alias].vendor == 'postgresql':
+    engine = (databases.get(DEFAULT_DB_ALIAS) or {}).get('ENGINE', '')
+    if connections[DEFAULT_DB_ALIAS].vendor == 'postgresql':
         return []
     return [checks.Error(
         f"DJANGO_LOGIC['BACKGROUND_EXECUTION']='pull' requires PostgreSQL "
         f"for row locks and database notifications. "
-        f"TransitionMessage is routed to alias '{alias}', "
-        f"which uses {engine!r} (vendor {connections[alias].vendor!r}).",
-        hint="Point that alias at PostgreSQL.",
+        f"The default database stores TransitionMessage, and it uses {engine!r} "
+        f"(vendor {connections[DEFAULT_DB_ALIAS].vendor!r}).",
+        hint="Use PostgreSQL for the default database.",
         id='django_logic.pull_mode_needs_postgresql',
     )]
 

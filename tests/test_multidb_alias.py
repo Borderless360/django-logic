@@ -1,4 +1,4 @@
-"""Every engine write must land on the instance's own database alias.
+"""A synchronous transition writes on the database of its record. A background transition needs the default database.
 
 Mutation testing showed the routing fix was unguarded: pointing
 ``State.get_persisted_state`` — and every engine savepoint — back at ``default``
@@ -6,20 +6,22 @@ left the suite green, because the test settings had one database. The second
 ``other`` alias and the routed fixtures here make each of those mutants fail:
 
 * ``get_persisted_state`` must read the instance's own alias;
-* the synchronous ``fail_transition`` savepoint must open on that alias;
-* so must the background attempt savepoint and the terminal ``failed_state``
-  savepoint in ``_handle_failure``.
+* the synchronous ``fail_transition`` savepoint must open on that alias.
 
-A startup check refuses a router that sends a background-bound model off
-``default``, but it only runs at check time. An explicit ``.using()`` with no
-router passes it, and that is the case the engine's own routing covers. The
-bindings and the router are installed per test, after the startup checks, so the
-check suite still sees the default topology.
+A background transition saves its job and the business change in one
+transaction on ``default``. A startup check refuses a router that sends a
+background-bound model to another database, but it only runs at check time.
+A record that a caller loads with an explicit ``.using()`` passes that check,
+so the submission refuses it before any write. The bindings and the router are
+installed per test, after the startup checks.
 """
-from tests import unbind_model_process
+from tests import dl_settings, unbind_model_process
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.core.cache import cache
+from django.core.exceptions import ImproperlyConfigured
+from django.db import transaction
 from django.db.models.signals import post_save
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -122,8 +124,7 @@ class SyncFailedStateAliasTests(TestCase):
             Invoice.objects.using('other').filter(status='audit').exists())
 
 
-@override_settings(DATABASE_ROUTERS=[_InvoiceOnOtherRouter()])
-class BackgroundAliasTests(TestCase):
+class BackgroundSubmissionDatabaseTests(TestCase):
     databases = {'default', 'other'}
 
     def setUp(self):
@@ -131,51 +132,65 @@ class BackgroundAliasTests(TestCase):
             Invoice, RoutedBgProcess, state_field='status')
         self.addCleanup(
             unbind_model_process, Invoice, RoutedBgProcess)
-        cache.clear()
-        self.addCleanup(cache.clear)
+        # The same primary key holds a different record on each database.
+        self.primary = Invoice.objects.using('default').create(pk=7, status='draft')
+        self.secondary = Invoice.objects.using('other').create(pk=7, status='draft')
+
+    def assert_nothing_changed(self, notify):
+        self.assertEqual(Invoice.objects.using('default').get(pk=7).status, 'draft')
+        self.assertEqual(Invoice.objects.using('other').get(pk=7).status, 'draft')
+        self.assertFalse(TransitionMessage.objects.exists())
+        notify.assert_not_called()
+
+    @override_settings(DJANGO_LOGIC=dl_settings(BACKGROUND_EXECUTION='pull'))
+    def test_a_record_of_another_database_is_refused_before_any_write(self):
+        with patch('django_logic.background.pull.notify_workers') as notify:
+            with self.captureOnCommitCallbacks(execute=True), self.captureOnCommitCallbacks(using='other', execute=True):
+                with self.assertRaisesMessage(ImproperlyConfigured, 'needs its record on the default database'):
+                    with transaction.atomic(using='other'):
+                        self.secondary.routed_bg_proc.go()
+        self.assert_nothing_changed(notify)
+
+    @override_settings(DJANGO_LOGIC=dl_settings(BACKGROUND_EXECUTION='pull'))
+    def test_a_record_whose_writes_go_to_another_database_is_refused(self):
+        with patch('django_logic.background.pull.notify_workers') as notify, \
+                override_settings(DATABASE_ROUTERS=[_InvoiceOnOtherRouter()]):
+            with self.captureOnCommitCallbacks(execute=True):
+                with self.assertRaisesMessage(ImproperlyConfigured, 'needs its record on the default database'):
+                    self.primary.routed_bg_proc.go()
+        self.assert_nothing_changed(notify)
+
+    @override_settings(DJANGO_LOGIC=dl_settings(BACKGROUND_EXECUTION='pull'))
+    def test_a_record_of_the_default_database_is_accepted_and_the_other_record_does_not_change(self):
+        with patch('django_logic.background.pull.notify_workers') as notify:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.primary.routed_bg_proc.go()
+        notify.assert_called_once_with()
+        job = TransitionMessage.objects.get()
+        self.assertEqual((job.instance_id, job._state.db), ('7', 'default'))
+        self.assertEqual(Invoice.objects.using('default').get(pk=7).status, 'running')
+        self.assertEqual(Invoice.objects.using('other').get(pk=7).status, 'draft')
+
+
+@override_settings(DATABASE_ROUTERS=[_InvoiceOnOtherRouter()])
+class SavedJobDatabaseTests(TestCase):
+    """A worker restores the record of a saved job from the default database only."""
+
+    databases = {'default', 'other'}
+
+    def setUp(self):
+        ProcessManager.bind_model_process(
+            Invoice, RoutedBgProcess, state_field='status')
+        self.addCleanup(
+            unbind_model_process, Invoice, RoutedBgProcess)
 
     @override_settings(DJANGO_LOGIC={
         'BACKGROUND_EXECUTION': 'sync',
-        'TRANSITION_MESSAGE_MAX_ERRORS': 1,
+        'TRANSITION_MESSAGE_MAX_ERRORS': 2,
     })
-    def test_attempt_savepoint_and_failed_state_use_the_instance_alias(self):
-        invoice = Invoice.objects.using('other').create(status='draft')
-        with self.assertRaises(ValueError):
-            invoice.routed_bg_proc.go()
-        # Attempt savepoint on 'other': the sibling write rolled back there.
-        self.assertFalse(
-            Invoice.objects.using('other').filter(status='sibling').exists())
-        # MAX_ERRORS=1 makes this terminal, so _handle_failure's savepoint
-        # wrote failed_state on 'other'.
-        self.assertEqual(
-            Invoice.objects.using('other').get(pk=invoice.pk).status, 'failed')
-        transition_message = TransitionMessage.objects.get(
-            instance_id=str(invoice.pk))
-        self.assertTrue(transition_message.is_completed)
-        self.assertEqual(transition_message.errors_count, 1)
-        # The TransitionMessage row stays on 'default', and no instance rows
-        # leaked there.
-        self.assertFalse(Invoice.objects.using('default').exists())
-
-
-@override_settings(DATABASE_ROUTERS=[_InvoiceOnOtherRouter()])
-class StuckFinalizerAliasTests(TestCase):
-    """The stuck finalizer is the other terminal writer, so its failed_state
-    savepoint must open on the instance's alias too. Without this test,
-    pointing that savepoint at 'default' leaves the suite green."""
-
-    databases = {'default', 'other'}
-
-    def setUp(self):
-        ProcessManager.bind_model_process(
-            Invoice, RoutedBgProcess, state_field='status')
-        self.addCleanup(
-            unbind_model_process, Invoice, RoutedBgProcess)
-        cache.clear()
-        self.addCleanup(cache.clear)
-
-    def _stale_transition_message(self, invoice):
-        return TransitionMessage.objects.create(
+    def test_a_job_never_changes_a_record_of_another_database(self):
+        invoice = Invoice.objects.using('other').create(status='running')
+        transition_message = TransitionMessage.objects.create(
             app_label='tests',
             model_name='invoice',
             instance_id=str(invoice.pk),
@@ -186,56 +201,13 @@ class StuckFinalizerAliasTests(TestCase):
             transition_name='go',
             queue_name='django_logic',
             started_at=timezone.now() - timedelta(seconds=120),
-            errors_count=2,  # already at MAX_ERRORS=2; the stuck finalizer takes it
+            errors_count=2,
         )
-
-    @override_settings(DJANGO_LOGIC={
-        'BACKGROUND_EXECUTION': 'sync',
-        'TRANSITION_MESSAGE_MAX_ERRORS': 2,
-    })
-    def test_terminal_failed_state_is_saved_on_the_instance_alias(self):
-        invoice = Invoice.objects.using('other').create(status='running')
-        transition_message = self._stale_transition_message(invoice)
-
-        self.assertTrue(finalize_stuck_attempt(transition_message.pk))
-
-        self.assertEqual(
-            Invoice.objects.using('other').get(pk=invoice.pk).status, 'failed')
-        transition_message = TransitionMessage.objects.get(
-            instance_id=str(invoice.pk))
-        self.assertTrue(transition_message.is_completed)
-        self.assertFalse(Invoice.objects.using('default').exists())
-
-    @override_settings(DJANGO_LOGIC={
-        'BACKGROUND_EXECUTION': 'sync',
-        'TRANSITION_MESSAGE_MAX_ERRORS': 2,
-    })
-    def test_vetoed_terminal_write_rolls_back_on_the_instance_alias(self):
-        # A successful write proves nothing here: set_state routes by instance
-        # whichever connection the savepoint guards. Only a rolled-back write
-        # tells the aliases apart, because a savepoint opened on 'default'
-        # leaves both writes standing on 'other'.
-        invoice = Invoice.objects.using('other').create(status='running')
-        transition_message = self._stale_transition_message(invoice)
-
-        def veto_failed(sender, instance, **kwargs):
-            if instance.status == 'failed':
-                Invoice.objects.using(instance._state.db).create(
-                    status='audit')
-                raise RuntimeError('db refuses failed')
-
-        post_save.connect(veto_failed, sender=Invoice)
-        self.addCleanup(post_save.disconnect, veto_failed, sender=Invoice)
 
         self.assertTrue(finalize_stuck_attempt(transition_message.pk))
 
         transition_message.refresh_from_db()
-        # The row completes despite the veto.
-        self.assertTrue(transition_message.is_completed)
-        self.assertIn('failed_state write',
-                      transition_message.failure_side_effect_error)
-        self.assertEqual(
-            Invoice.objects.using('other').get(pk=invoice.pk).status,
-            'running')
-        self.assertFalse(
-            Invoice.objects.using('other').filter(status='audit').exists())
+        self.assertTrue(transition_message.ended_in_failure)
+        self.assertIn('[unrestorable]', transition_message.last_error_message)
+        self.assertEqual(Invoice.objects.using('other').get(pk=invoice.pk).status, 'running')
+        self.assertFalse(Invoice.objects.using('default').exists())

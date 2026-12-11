@@ -161,7 +161,7 @@ class PullClaimTests(TransactionTestCase):
         second.process.fulfil()
         with tempfile.TemporaryDirectory(prefix='dl_safety_pass_') as directory:
             marker = Path(directory) / 'ran'
-            def record_pass(queues):
+            def record_pass(queues, **options):
                 marker.write_text(str(TransitionMessage.objects.filter(is_completed=False).count()))
             start_attempt = pull._start_attempt
             def start_and_wait_for_pass(pk, attempts, **kwargs):

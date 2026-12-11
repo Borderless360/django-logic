@@ -31,25 +31,17 @@ class State:
             return
         from django_logic.exceptions import TransitionTemporarilyUnavailable, RefusalReason
         from django_logic.logger import transition_logger
+        from django_logic.database import limited_lock_wait
         with transaction.atomic(using=using):
             try:
-                with transaction.atomic(using=using):
-                    declaring_model = self.instance._meta.get_field(self.field_name).model
-                    row = declaring_model._base_manager.using(using)
-                    if ROW_LOCK_WAIT_SECONDS <= 0:
+                declaring_model = self.instance._meta.get_field(self.field_name).model
+                row = declaring_model._base_manager.using(using)
+                if ROW_LOCK_WAIT_SECONDS <= 0:
+                    with transaction.atomic(using=using):
                         fresh = row.select_for_update(nowait=True, no_key=True).get(pk=self.instance.pk)
-                    else:
-                        with connections[using].cursor() as cursor:
-                            # The wait applies to this savepoint only. A refused
-                            # lock rolls the savepoint back, which also restores
-                            # the caller's own lock_timeout.
-                            cursor.execute("SELECT current_setting('lock_timeout')")
-                            previous = cursor.fetchone()[0]
-                            cursor.execute("SELECT set_config('lock_timeout', %s, true)",
-                                           [f'{int(ROW_LOCK_WAIT_SECONDS * 1000)}ms'])
+                else:
+                    with limited_lock_wait(using, ROW_LOCK_WAIT_SECONDS):
                         fresh = row.select_for_update(no_key=True).get(pk=self.instance.pk)
-                        with connections[using].cursor() as cursor:
-                            cursor.execute("SELECT set_config('lock_timeout', %s, true)", [previous])
             except OperationalError as error:
                 cause = error.__cause__
                 if (getattr(cause, 'sqlstate', None) or getattr(cause, 'pgcode', None)) == '55P03':

@@ -344,6 +344,32 @@ class WaitingRowReportTests(TestCase):
         reports = [r for r in records if "queue 'outage'" in r.getMessage()]
         self.assertEqual([r.levelname for r in reports], ['ERROR'])
 
+    def test_deferred_jobs_are_not_probed(self):
+        _waiting_row('deferring', 40)
+        for _ in range(3):
+            deferred = _attempt('deferring', started_minutes_ago=30)
+            TransitionMessage.objects.filter(pk=deferred.pk).update(
+                deferral_count=1, last_deferred_at=timezone.now() - timedelta(minutes=29),
+                eligible_at=timezone.now() + timedelta(hours=6))
+        running = _attempt('deferring', started_minutes_ago=20)
+        with patch.object(
+            TransitionMessage, 'worker_holds_row', return_value=True,
+        ) as probe:
+            records = self._report()
+        probe.assert_called_once_with(running.pk)
+        self.assertEqual([record.levelname for record in records], ['WARNING'])
+
+    def test_a_queue_with_only_deferred_jobs_is_not_served(self):
+        _waiting_row('deferring', 40)
+        deferred = _attempt('deferring', started_minutes_ago=30)
+        TransitionMessage.objects.filter(pk=deferred.pk).update(
+            deferral_count=1, last_deferred_at=timezone.now() - timedelta(minutes=29),
+            eligible_at=timezone.now() + timedelta(hours=6))
+        with patch.object(TransitionMessage, 'worker_holds_row') as probe:
+            records = self._report()
+        probe.assert_not_called()
+        self.assertEqual([record.levelname for record in records], ['ERROR'])
+
     def test_each_queue_gets_its_own_line(self):
         _waiting_row('first', 30)
         _waiting_row('first', 20)
