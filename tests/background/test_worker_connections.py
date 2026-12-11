@@ -159,7 +159,8 @@ class WorkerConnectionTests(TransactionTestCase):
                             except ChildProcessError:
                                 pass
                 backend_pids = [int(value) for value in backend_file.read_text().splitlines()]
-                self.assertEqual(len(backend_pids), 2)
+                # Maintenance uses one session for its lock and one for its checks. The job process uses one.
+                self.assertEqual(len(backend_pids), 3)
                 # PostgreSQL reports final session statistics before removing backend activity.
                 deadline = time.monotonic() + 5
                 while True:

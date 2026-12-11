@@ -263,7 +263,7 @@ class BackgroundTransition(Transition):
             # only says "ask the database now", so a lost one costs one
             # poll interval, never the work.
             from django_logic.background.pull import notify_workers
-            transaction.on_commit(notify_workers)
+            transaction.on_commit(partial(notify_workers, queue_name))
 
         return kwargs.get('tr_id')
 

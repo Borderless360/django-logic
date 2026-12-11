@@ -165,7 +165,7 @@ class BackgroundSubmissionDatabaseTests(TestCase):
         with patch('django_logic.background.pull.notify_workers') as notify:
             with self.captureOnCommitCallbacks(execute=True):
                 self.primary.routed_bg_proc.go()
-        notify.assert_called_once_with()
+        notify.assert_called_once_with('django_logic')
         job = TransitionMessage.objects.get()
         self.assertEqual((job.instance_id, job._state.db), ('7', 'default'))
         self.assertEqual(Invoice.objects.using('default').get(pk=7).status, 'running')
