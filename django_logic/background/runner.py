@@ -68,7 +68,7 @@ from django_logic.background.serializers import deserialize_kwargs
 from django_logic.background.transitions import BackgroundTransition
 from django_logic.commands import _command_name, _run_in_savepoint, write_failed_state
 from django_logic.database import limited_lock_wait
-from django_logic.logger import TransitionEventType, _running_job_attempt, transition_logger
+from django_logic.logger import TransitionEventType, _running_job_attempt, nested_call_text, transition_logger
 from django_logic.process import _iter_process_tree, _transition_context
 from django_logic.state import ROW_LOCK_WAIT_SECONDS
 
@@ -843,10 +843,11 @@ def _handle_success(
     values = (
         kwargs.get('tr_id'), TransitionEventType.COMPLETE.value, transition.action_name, state.instance_key,
         source, state.get_state(), transition_message.duration_ms or 0, transition_message.pk,
+        nested_call_text(kwargs),
     )
 
     def report():
-        transition_logger.info('%s %s %s %s from %r to %r in %d ms as TransitionMessage#%s', *values)
+        transition_logger.info('%s %s %s %s from %r to %r in %d ms as TransitionMessage#%s%s', *values)
 
     transaction.on_commit(report, using=transition_message._state.db, robust=True)
     return _Outcome(

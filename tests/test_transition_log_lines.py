@@ -3,6 +3,7 @@
 The lines carry no argument value and no user name.
 """
 import logging
+import re
 from collections import Counter
 
 from django.contrib.auth import get_user_model
@@ -33,6 +34,24 @@ def reject(instance, **kwargs):
     raise ValueError('the provider refused the request')
 
 
+def next_invoice(instance):
+    return Invoice.objects.filter(pk__gt=instance.pk).order_by('pk').first()
+
+
+def relay_to_next(instance, **kwargs):
+    following = next_invoice(instance)
+    if following is not None:
+        following.log_lines.relay()
+
+
+def ship_next(instance, **kwargs):
+    next_invoice(instance).log_lines.ship()
+
+
+def refuse_next(instance, **kwargs):
+    next_invoice(instance).log_lines.refuse()
+
+
 def broken_receipt(instance, **kwargs):
     raise ValueError('the receipt service is not available')
 
@@ -45,6 +64,9 @@ class LogLineProcess(Process):
         Transition('check', sources=['draft'], side_effects=[reserve_stock]),
         Transition('refuse', sources=['draft'], target='approved', side_effects=[reject]),
         Transition('notify', sources=['draft'], target='approved', callbacks=[broken_receipt]),
+        Transition('relay', sources=['draft'], target='approved', side_effects=[relay_to_next]),
+        Transition('relay_shipment', sources=['draft'], target='approved', side_effects=[ship_next]),
+        Transition('relay_refusal', sources=['draft'], target='approved', side_effects=[refuse_next]),
         BackgroundTransition('ship', sources=['approved'], target='shipped', in_progress_state='shipping',
                              side_effects=[reserve_stock, book_courier], callbacks=[send_receipt]),
     ]
@@ -150,3 +172,70 @@ class TransitionLogLineTests(TestCase):
         self.assertIn('delivery_note', record.argument_names)
         self.assertFalse(hasattr(record, 'kwargs'))
         self.assertNotIn('neighbour', str(vars(record)))
+
+
+class NestedTransitionLogLineTests(TestCase):
+    """The line of a transition that another transition called names the root and the parent."""
+
+    def setUp(self):
+        ProcessManager.bind_model_process(Invoice, LogLineProcess, state_field='status')
+        self.addCleanup(unbind_model_process, Invoice, LogLineProcess)
+        self.first = Invoice.objects.create(status='draft')
+
+    def key(self, invoice):
+        return f'tests_invoice-status-{invoice.pk}'
+
+    def line_of(self, logs, invoice, event):
+        """Return the one line of this event that names the invoice."""
+        names_the_invoice = re.compile(rf'[ =]{re.escape(self.key(invoice))}[ :]')
+        line, = [
+            message for message in (record.getMessage() for record in logs.records)
+            if f' {event} ' in message and names_the_invoice.search(message)
+        ]
+        return line
+
+    def test_a_transition_that_no_other_transition_called_names_no_root(self):
+        with self.assertLogs('django-logic', level='INFO') as logs:
+            self.first.log_lines.relay()
+
+        self.assertRegex(self.line_of(logs, self.first, 'Complete'), r" from 'draft' to 'approved' in \d+ ms$")
+
+    def test_each_nested_transition_names_the_root_and_its_own_parent(self):
+        second = Invoice.objects.create(status='draft')
+        third = Invoice.objects.create(status='draft')
+        with self.assertLogs('django-logic', level='INFO') as logs, self.captureOnCommitCallbacks(execute=True):
+            root_id = self.first.log_lines.relay()
+
+        second_line = self.line_of(logs, second, 'Complete')
+        second_id = second_line.split(' ')[0]
+        self.assertRegex(self.line_of(logs, self.first, 'Complete'), r" in \d+ ms$")
+        self.assertRegex(second_line, rf" in \d+ ms root={root_id} parent={root_id}$")
+        self.assertRegex(self.line_of(logs, third, 'Complete'), rf" in \d+ ms root={root_id} parent={second_id}$")
+        self.assertNotEqual(str(root_id), second_id)
+
+    def test_a_nested_background_transition_names_them_when_it_saves_the_job_and_when_the_job_completes(self):
+        second = Invoice.objects.create(status='approved')
+        with self.assertLogs('django-logic', level='INFO') as logs, self.captureOnCommitCallbacks(execute=True):
+            root_id = self.first.log_lines.relay_shipment()
+
+        job = TransitionMessage.objects.get()
+        self.assertRegex(self.line_of(logs, second, 'Queued'), (
+            rf" as TransitionMessage#{job.pk} on queue 'django_logic' root={root_id} parent={root_id}$"
+        ))
+        self.assertRegex(self.line_of(logs, second, 'Complete'), (
+            rf" as TransitionMessage#{job.pk} root={root_id} parent={root_id}$"
+        ))
+
+    def test_the_failure_line_of_a_nested_transition_names_them(self):
+        second = Invoice.objects.create(status='draft')
+        with self.assertLogs('django-logic', level='ERROR') as logs:
+            with self.assertRaises(ValueError):
+                self.first.log_lines.relay_refusal()
+
+        outer = self.line_of(logs, self.first, 'SideEffect')
+        root_id = outer.split(' ')[0]
+        self.assertIn(f'failed action=relay_refusal instance={self.key(self.first)}: ValueError', outer)
+        self.assertIn(
+            f'failed action=refuse instance={self.key(second)} root={root_id} parent={root_id}: ValueError',
+            self.line_of(logs, second, 'SideEffect'),
+        )

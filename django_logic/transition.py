@@ -51,6 +51,7 @@ from django_logic.exceptions import (
     TransitionTemporarilyUnavailable,
 )
 from django_logic.logger import (
+    nested_call_text,
     transition_logger,
     TransitionEventType,
 )
@@ -239,9 +240,9 @@ class Transition:
                     call['failure'] = exception
         if error is None:
             _report_end(
-                call, using, '%s %s %s %s from %r to %r in %d ms',
+                call, using, '%s %s %s %s from %r to %r in %d ms%s',
                 kwargs.get('tr_id'), TransitionEventType.COMPLETE.value, self.action_name, state.instance_key,
-                source, state.get_state(), (time.monotonic() - started) * 1000,
+                source, state.get_state(), (time.monotonic() - started) * 1000, nested_call_text(kwargs),
             )
         callbacks = self.callbacks if error is None else self.failure_callbacks
         if run_callbacks and callbacks.commands:

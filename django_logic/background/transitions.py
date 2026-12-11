@@ -38,6 +38,7 @@ from django_logic.exceptions import (
     TransitionNotAllowed,
 )
 from django_logic.logger import (
+    nested_call_text,
     transition_logger,
     TransitionEventType,
 )
@@ -248,9 +249,10 @@ class BackgroundTransition(Transition):
 
         _report_end(
             call, state.instance._state.db or DEFAULT_DB_ALIAS,
-            '%s %s %s %s from %r to %r in %d ms as TransitionMessage#%s on queue %r',
+            '%s %s %s %s from %r to %r in %d ms as TransitionMessage#%s on queue %r%s',
             kwargs.get('tr_id'), TransitionEventType.QUEUED.value, self.action_name, state.instance_key,
             source, state.get_state(), (time.monotonic() - started) * 1000, transition_message.pk, queue_name,
+            nested_call_text(kwargs),
         )
         if conf.sync_mode():
             # Inline, bypassing transaction.on_commit, so Django's

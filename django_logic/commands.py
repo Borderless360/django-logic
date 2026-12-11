@@ -12,6 +12,7 @@ from django.db import DEFAULT_DB_ALIAS, DatabaseError, transaction
 from django_logic.exceptions import RefusalReason, TransitionTemporarilyUnavailable
 from django_logic.logger import (
     _running_job_attempt,
+    nested_call_text,
     transition_logger,
     TransitionEventType,
 )
@@ -266,7 +267,7 @@ class SideEffects(BaseCommand):
             _log_hook_error(
                 f'{kwargs.get("tr_id")} {TransitionEventType.SIDE_EFFECT.value} '
                 f'{command_name} failed action={self._transition.action_name} '
-                f'instance={state.instance_key}: {type(error).__name__}: {error}',
+                f'instance={state.instance_key}{nested_call_text(kwargs)}: {type(error).__name__}: {error}',
                 error,
                 extra={'job_failure': 'attempt'} if _running_job_attempt.get() else {},
             )
