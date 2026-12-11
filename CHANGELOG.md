@@ -1,5 +1,33 @@
 # Changelog
 
+## [Unreleased]
+
+- A transition wrote about ten INFO lines. It now writes one INFO line when it ends without a failure.
+  The line names the transition, the action, the record, the state before and after, and the duration.
+  A background transition writes one line when it saves the job and one when a worker completes the job.
+  The library writes each line when the database commits the change. A change that rolls back writes no line.
+  The step lines are now DEBUG lines. Set the `django-logic.transition` logger to DEBUG to read them.
+  Failure lines keep their levels.
+- Log lines could carry personal data. The line for an action that is not available printed the user.
+  That line and its exception text now give the primary key of the user.
+  Log records attached every argument value as `kwargs`. They now attach the sorted argument names as `argument_names`.
+- A side effect whose `repr()` raised stopped a background job before the side effect ran (#464).
+  The worker now names a side effect without a call to `repr()`.
+- A background job with `record_failure=` wrote the WARNING "Stuck transition … forcing terminal state" for each ordinary failure.
+  The job process now completes its own failure without that line.
+  Maintenance writes one WARNING for each job that it completes. The line gives the reason and the last error.
+- A `record_failure` function that kept raising wrote an ERROR with a traceback and a WARNING for each attempt.
+  The first failure now writes one ERROR with the traceback.
+  Each later attempt writes one WARNING with the attempt number and the time of the first failure.
+  `failure_side_effect_error` saves the number and the time.
+- A superseded job wrote an ERROR line. The library expects this result when the business state changes while a job waits.
+  The line is now a WARNING. `completion_kind` and the `[superseded]` text in `last_error_message` do not change.
+- Removed: the check that refused a job argument dictionary with the key `__dl_type__`.
+  Only jobs saved before 6.0.0 have that key. Upgrade from 6.0.0 or later.
+- Removed: the `state_hash` field of the Start line, and `State._get_hash()`. Nothing read them after 6.0.0 removed the state lock.
+- Removed: the reverse step of migrations 0021 and 0022. Django now refuses to unapply them, as it refuses 0017, 0024 and 0025.
+  The migration files do not change, and this release adds no migration.
+
 ## [6.1.2] — 2026-12-08
 
 - Migrations 0017, 0024 and 0025 now apply in the forward direction only.
@@ -29,7 +57,7 @@
   A cleanup failure attempts one warning within the existing report-delivery time limit.
   Cleanup and reporting failures do not change the job result. Successful cleanup adds no reporting wait.
 - A job-selection statement timeout produces a warning and keeps the normal retry wait.
-  Explicit query cancellation and connection failures remain errors (GV #11409).
+  Explicit query cancellation and connection failures remain errors.
 - A failed database connection no longer counts as evidence that a worker holds a job.
   Retry status warns and uses the saved retry times. Queue reports surface the database error instead of claiming worker progress.
 

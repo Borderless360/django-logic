@@ -212,7 +212,7 @@ class FailedStateWriteHonestyTests(_BindCleanup, TestCase):
         log-based assertions read; emitting it for a write that never landed
         would be a false entry. (Caught reviewing 0.12.0's own diff.)"""
         inv = Invoice.objects.create(status='draft')
-        with self.assertLogs('django-logic', level='INFO') as logs:
+        with self.assertLogs('django-logic', level='DEBUG') as logs:
             with self.assertRaises(ValueError) as ctx:
                 inv.rej_failed_proc.go()
 

@@ -61,7 +61,7 @@ class LifecycleLinesCarryInstanceKeyTests(TestCase):
         inv = Invoice.objects.create(status='draft')
         key = inv.lock_logging_proc.state.instance_key
 
-        with self.assertLogs('django-logic.transition', level='INFO') as logs:
+        with self.assertLogs('django-logic.transition', level='DEBUG') as logs:
             inv.lock_logging_proc.go()
 
         per_instance = [line for line in logs.output if key in line]
@@ -79,7 +79,7 @@ class LifecycleLinesCarryInstanceKeyTests(TestCase):
         inv = Invoice.objects.create(status='draft')
         key = inv.lock_logging_proc.state.instance_key
 
-        with self.assertLogs('django-logic.transition', level='INFO') as logs:
+        with self.assertLogs('django-logic.transition', level='DEBUG') as logs:
             with self.assertRaises(ValueError):
                 inv.lock_logging_proc.act_fail()
 
@@ -97,7 +97,7 @@ class LifecycleLinesCarryInstanceKeyTests(TestCase):
         inv = Invoice.objects.create(status='draft')
         key = inv.lock_logging_proc.state.instance_key
 
-        with self.assertLogs('django-logic.transition', level='INFO') as logs:
+        with self.assertLogs('django-logic.transition', level='DEBUG') as logs:
             inv.lock_logging_proc.bg()
 
         self.assertTrue(

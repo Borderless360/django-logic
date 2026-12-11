@@ -132,7 +132,7 @@ class RunTests(TestCase):
 
     def test_the_lifecycle_log_says_the_lock_was_skipped_and_never_released(self):
         key = self.invoice.lockfree.state.instance_key
-        with self.assertLogs('django-logic.transition', level='INFO') as logs:
+        with self.assertLogs('django-logic.transition', level='DEBUG') as logs:
             self.invoice.lockfree.post(parcel=1)
         joined = '\n'.join(logs.output)
         self.assertIn(f'{TransitionEventType.LOCK.value} skipped {key}', joined)

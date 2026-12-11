@@ -13,7 +13,7 @@ from django.db import DEFAULT_DB_ALIAS, connections, router, transaction
 from django_logic import conf
 from django_logic.background.exceptions import _RestoreError
 from django_logic.background.models import TransitionMessage
-from django_logic.commands import _run_in_savepoint, _run_keeping_writes
+from django_logic.commands import _command_name, _run_in_savepoint, _run_keeping_writes
 from django_logic.logger import TransitionEventType, transition_logger
 from django_logic.process import _transition_context
 
@@ -130,6 +130,7 @@ def _run_attempt(transition_message_id, alias):
     superseded = _superseded_outcome(transition_message, transition, state, kwargs)
     if superseded is not None:
         return superseded
+    source = state.get_state()
     token = _transition_context.set({
         'root_id': kwargs.get('root_id'),
         'tr_id': kwargs.get('tr_id'),
@@ -141,16 +142,15 @@ def _run_attempt(transition_message_id, alias):
             # Refuse another operation if this connection lost its job lock.
             # An external request already in progress still needs a saved receipt.
             check_job_transaction()
-            transition_logger.info(
-                f'{kwargs.get("tr_id")} {TransitionEventType.SIDE_EFFECT.value} '
-                f'{getattr(command, "__name__", repr(command))}'
+            transition_logger.debug(
+                '%s %s %s', kwargs.get('tr_id'), TransitionEventType.SIDE_EFFECT.value, _command_name(command),
             )
             command(instance, **kwargs)
 
     try:
-        transition_logger.info(
-            f'{kwargs.get("tr_id")} Execute Start {transition.action_name} '
-            f'{state.instance_key} queue={transition_message.queue_name}'
+        transition_logger.debug(
+            '%s Execute Start %s %s queue=%s',
+            kwargs.get('tr_id'), transition.action_name, state.instance_key, transition_message.queue_name,
         )
         error = decode_error
         if error is None:
@@ -175,7 +175,9 @@ def _run_attempt(transition_message_id, alias):
 
         def complete():
             with state.protected():
-                return _complete_after_side_effects(transition_message, transition, state, kwargs, using=alias)
+                return _complete_after_side_effects(
+                    transition_message, transition, state, kwargs, source, using=alias,
+                )
 
         try:
             return _run_in_savepoint(alias, complete)

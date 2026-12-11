@@ -1,6 +1,5 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
-from hashlib import blake2b
 from django.db import DEFAULT_DB_ALIAS, connections, transaction, OperationalError
 
 
@@ -145,6 +144,3 @@ class State:
 
     def get_state(self):
         return getattr(self.instance, self.field_name)
-
-    def _get_hash(self):
-        return blake2b(self.instance_key.encode(), digest_size=16).hexdigest()

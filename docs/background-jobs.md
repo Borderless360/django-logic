@@ -181,6 +181,12 @@ business changes only after they commit. If the function fails or the process st
 before commit, its changes and completion are discarded together. Maintenance
 retries the required failure record after the configured retry wait; it does not
 repeat the provider work. Repeated recovery after a successful commit does nothing.
+
+Maintenance repeats a failure record that raises, and it has no limit.
+The job stays uncompleted, so the record refuses other transitions of that process.
+The first failure writes one ERROR line with the traceback. Each later attempt writes one WARNING.
+Read `failure_pending` to find such jobs. `failure_side_effect_error` gives the attempt number, the time of the first failure and the last error.
+To end the repetition, correct the function, or change the business record so that the function can run.
 Temporary `Defer` waits do not call this function. A later business state that no
 longer matches the saved job is preserved, and the job finishes as superseded.
 

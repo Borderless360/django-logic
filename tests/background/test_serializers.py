@@ -59,9 +59,10 @@ class SerializeKwargsTests(SimpleTestCase):
             with self.subTest(value=value), self.assertRaisesRegex(TypeError, 'items'):
                 serialize_kwargs({'items': [{'value': value}]})
 
-    def test_legacy_tag_refused_before_hook(self):
-        with self.assertRaisesMessage(KwargsSerializationError, 'legacy typed job argument'):
-            deserialize_kwargs({'items': [{'__dl_type__': 'date', 'value': '2026-01-01'}]})
+    def test_no_dictionary_key_is_reserved(self):
+        kwargs = {'items': [{'__dl_type__': 'date', 'value': '2026-01-01'}]}
+        self.assertEqual(serialize_kwargs(kwargs), kwargs)
+        self.assertEqual(deserialize_kwargs(kwargs), kwargs)
 
     def test_tr_ids_stringified_when_uuid(self):
         tr_id = UUID(int=99)

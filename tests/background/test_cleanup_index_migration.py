@@ -1,4 +1,4 @@
-"""The two cleanup indexes preserve jobs and permit writes during PostgreSQL migration."""
+"""The two cleanup indexes preserve jobs and permit writes during PostgreSQL migration. They do not reverse."""
 from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 from pathlib import Path
@@ -9,6 +9,7 @@ from threading import Event
 import time
 
 from django.db import connection, connections, transaction
+from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.writer import MigrationWriter
 from django.test import SimpleTestCase, TransactionTestCase
@@ -57,7 +58,7 @@ class IndexMigrationCase:
                 )
                 self.assertTrue(cursor.fetchone()[0])
 
-    def test_apply_and_reverse_preserve_pending_completed_and_failed_jobs(self):
+    def test_apply_preserves_jobs_and_django_refuses_to_reverse(self):
         self.job('pending')
         self.job('completed', is_completed=True, completion_kind='succeeded')
         self.job('failed', is_completed=True, ended_in_failure=True, errors_count=2,
@@ -70,16 +71,16 @@ class IndexMigrationCase:
         self.assert_index_valid()
         self.assertEqual(list(self.jobs.objects.order_by('pk').values()), before)
 
-        self.migrate(self.old_target)
+        with self.assertRaises(IrreversibleError):
+            self.migrate(self.old_target)
 
-        self.assertNotIn(self.index_name, self.indexes())
+        self.assert_index_valid()
         self.assertEqual(list(self.jobs.objects.order_by('pk').values()), before)
 
-    def test_sql_builds_and_drops_concurrently_only_on_postgresql(self):
+    def test_sql_builds_concurrently_only_on_postgresql(self):
         loader = MigrationExecutor(connection).loader
         migration = loader.get_migration(*self.new_target[0])
         forwards = '\n'.join(loader.collect_sql([(migration, False)]))
-        backwards = '\n'.join(loader.collect_sql([(migration, True)]))
         concurrent = ' CONCURRENTLY' if connection.vendor == 'postgresql' else ''
         self.assertIn(f'CREATE INDEX{concurrent} "{self.index_name}"', forwards)
         self.assertIn(f'{self.indexed_columns} WHERE ', forwards)
@@ -87,10 +88,10 @@ class IndexMigrationCase:
         condition = forwards.split(' WHERE ', 1)[1]
         self.assertIn('"is_completed"', condition)
         self.assertIn('"ended_in_failure"', condition)
-        self.assertIn(f'DROP INDEX{concurrent}', backwards)
-        self.assertIn(f'"{self.index_name}"', backwards)
         if connection.vendor != 'postgresql':
-            self.assertNotIn('CONCURRENTLY', forwards + backwards)
+            self.assertNotIn('CONCURRENTLY', forwards)
+        with self.assertRaises(IrreversibleError):
+            loader.collect_sql([(migration, True)])
 
     @requires_postgres
     def test_job_writes_continue_while_the_index_is_being_built(self):
