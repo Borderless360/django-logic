@@ -49,6 +49,16 @@ tr_id Complete action_name instance_key from 'fulfilling' to 'fulfilled' in 412 
 
 The duration in the worker's line is the `duration_ms` of the job. It measures the last attempt.
 
+A transition that another transition called also names the root and the parent:
+
+```text
+tr_id Complete action_name instance_key from 'draft' to 'approved' in 12 ms root=root_id parent=parent_id
+```
+
+The root is the first transition that the application called. The parent is the transition that called this one.
+The `Queued` line and the failure line of a side effect give the same two fields.
+A transition that no other transition called gives neither field.
+
 A transition that fails writes its failure line and no `Complete` line.
 A job that fails for the last time also writes the final failure record described below.
 A superseded job writes one WARNING.
@@ -163,6 +173,7 @@ tr_id Start ProcessName action_name instance_key root_id parent_id
 
 Applications may use these fields to group activity by transition or record.
 A background submission appends its queue information after these fields.
+The INFO lines give `root=` and `parent=` for a nested transition. An application can group that activity without the DEBUG lines.
 
 When another PostgreSQL transaction holds the record for longer than two
 seconds, `django-logic.transition` logs a warning naming the record.

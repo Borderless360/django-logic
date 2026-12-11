@@ -4,6 +4,7 @@
 
 - A transition wrote about ten INFO lines. It now writes one INFO line when it ends without a failure.
   The line names the transition, the action, the record, the state before and after, and the duration.
+  The line of a transition that another transition called also names the root and the parent.
   A background transition writes one line when it saves the job and one when a worker completes the job.
   The library writes each line when the database commits the change. A change that rolls back writes no line.
   The step lines are now DEBUG lines. Set the `django-logic.transition` logger to DEBUG to read them.

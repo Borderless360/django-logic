@@ -16,6 +16,9 @@ Some log lines change:
 
 - The step lines of a transition are DEBUG lines. A filter or an alert that reads `Start`, `Set State` or `Execute Start` must change.
   Read the DEBUG level, or read the new INFO line. See [one line for each transition](logger.md#one-line-for-each-transition).
+- The INFO line of a nested transition gives `root=` and `parent=`. Only the `Start` line gave them before.
+- The INFO and DEBUG lines of a transition now have a format string and arguments.
+  A handler that stores `record.msg` stores the format string. Store `record.getMessage()`.
 - The line `TransitionMessage#… created` no longer exists. The INFO line `Queued` replaces it.
 - The `Complete` line of a job now gives the action, the record, the states, the duration and the job.
 - Log records no longer carry `kwargs` and `state_hash`. `argument_names` gives the names of the arguments.
