@@ -139,7 +139,7 @@ class CleanupRetentionTests(TestCase):
                     completed_at=completed if same_completion_time else completed - timedelta(days=10),
                     modified=completed + timedelta(days=10),
                 )
-                _old_completed_row(widget, days_ago=8)  # Later successful work also expires.
+                _old_completed_row(widget, days_ago=40)  # Earlier successful work also expires.
 
                 with patch('django_logic.background.safety_nets._CLEANUP_BATCH_SIZE', 1):
                     self.assertEqual(cleanup_completed_transitions(), 2)
@@ -149,6 +149,55 @@ class CleanupRetentionTests(TestCase):
                     list(TransitionMessage.objects.filter(instance_id=str(widget.pk)).values_list('pk', flat=True)),
                     [expected.pk],
                 )
+
+    def test_a_failure_leaves_with_the_later_job_that_completed_without_failure(self):
+        for kind in ('succeeded', 'superseded'):
+            with self.subTest(kind=kind):
+                widget = Widget.objects.create(status='fulfilled')
+                _old_completed_row(widget, days_ago=30, failed=True)
+                later = _old_completed_row(widget, days_ago=20)
+                TransitionMessage.objects.filter(pk=later.pk).update(completion_kind=kind)
+
+                self.assertEqual(cleanup_completed_transitions(), 2)
+
+                self.assertFalse(TransitionMessage.objects.filter(instance_id=str(widget.pk)).exists())
+
+    def test_a_resolved_failure_stays_while_the_later_job_is_recent(self):
+        widget = Widget.objects.create(status='fulfilled')
+        failure = _old_completed_row(widget, days_ago=30, failed=True)
+        later = _old_completed_row(widget, days_ago=1)
+
+        self.assertEqual(cleanup_completed_transitions(), 0)
+
+        self.assertEqual(set(TransitionMessage.objects.values_list('pk', flat=True)), {failure.pk, later.pk})
+        past = timezone.now() - timedelta(days=8)
+        TransitionMessage.objects.filter(pk=later.pk).update(modified=past, completed_at=past)
+        self.assertEqual(cleanup_completed_transitions(), 2)
+        self.assertFalse(TransitionMessage.objects.exists())
+
+    def test_an_unresolved_failure_stays(self):
+        widget = Widget.objects.create(status='fulfilment_failed')
+        other = Widget.objects.create(status='fulfilled')
+        failure = _old_completed_row(widget, days_ago=20, failed=True)
+        _old_completed_row(widget, days_ago=30)  # An earlier success.
+        _old_completed_row(widget, days_ago=10, process_name='audit_process', transition_name='audit')
+        _old_completed_row(other, days_ago=10)  # A later success of another record.
+
+        self.assertEqual(cleanup_completed_transitions(), 3)
+
+        self.assertEqual(list(TransitionMessage.objects.values_list('pk', flat=True)), [failure.pk])
+
+    def test_resolved_failures_leave_when_each_batch_holds_one_job(self):
+        widget = Widget.objects.create(status='fulfilled')
+        _old_completed_row(widget, days_ago=40, failed=True)
+        _old_completed_row(widget, days_ago=30, failed=True)
+        _old_completed_row(widget, days_ago=20)
+        _old_completed_row(widget, days_ago=10)
+
+        with patch('django_logic.background.safety_nets._CLEANUP_BATCH_SIZE', 1):
+            self.assertEqual(cleanup_completed_transitions(), 4)
+
+        self.assertFalse(TransitionMessage.objects.exists())
 
     def test_a_recent_failure_replaces_the_older_failure_kept_for_the_same_process(self):
         widget = Widget.objects.create(status='fulfilment_failed')

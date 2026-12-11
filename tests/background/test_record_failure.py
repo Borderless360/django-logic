@@ -217,7 +217,7 @@ class FailureFixture:
     def make_exhausted(self, job):
         TransitionMessage.objects.filter(pk=job.pk).update(
             errors_count=2, last_error_message='[crashed] the job process stopped',
-            last_error_dt=timezone.now() - timedelta(minutes=1),
+            last_error_dt=timezone.now() - timedelta(minutes=2), modified=timezone.now() - timedelta(minutes=2),
         )
 
     def assert_recorded_once(self, job, *, actor='default'):
@@ -571,6 +571,8 @@ class RecordFailurePostgreSQLTests(FailureFixture, TransactionTestCase):
         self.assertEqual(self.widget.status, 'working')
         self.assertEqual(self.widget.kwargs_seen, [])
         self.assertEqual(self.widget.se_log, 'receipt')
+        self.assertEqual(detect_stuck_transitions(), 0, 'Maintenance leaves a new failure for one maintenance interval.')
+        TransitionMessage.objects.filter(pk=job.pk).update(modified=timezone.now() - timedelta(minutes=2))
         self.assertEqual(detect_stuck_transitions(), 1)
         self.assert_recorded_once(job)
         self.assertEqual(self.widget.kwargs_seen[0]['reason'], 'provider refused this particular item')

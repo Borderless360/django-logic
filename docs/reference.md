@@ -170,9 +170,10 @@ def report_failure(instance, exception, **kwargs):
 
 Failure callbacks see `failed_state` after a successful failure-state save.
 Any action they call must be available from that state.
-When maintenance completes a job at its error limit, it reconstructs `RuntimeError('[detect_stuck] <saved error text>')`.
-That exception has neither the original exception class nor its traceback. Failure callbacks must not rely on either being available;
-log the saved text and use the recorded job identifier to inspect the earlier attempt.
+When maintenance completes a failed job, it has no exception object.
+The failure callbacks and `record_failure` then receive a private `_RecordedFailure`, which is a `RuntimeError`.
+It carries the saved error text and the saved class names of the last failure. It has no traceback.
+Use `failure_matches(exception, ErrorType)` to test for the original class. Do not test with `isinstance`.
 
 ## Settings
 
@@ -184,7 +185,7 @@ Set these keys inside `DJANGO_LOGIC`. Omitted keys use their defaults.
 | `DEFAULT_QUEUE` | `'django_logic'` | Queue for declarations without `queue=`. |
 | `TRANSITION_MESSAGE_MAX_ERRORS` | `5` | Positive integer limit on recorded errors before a job completes as failed. |
 | `TRANSITION_MESSAGE_RETRY_MINUTES` | `2` | Nonnegative wait after a recorded error. |
-| `TRANSITION_MESSAGE_CLEANUP_DAYS` | `7` | Age before completed job history is eligible for cleanup; the newest failed job per record and process is retained. |
+| `TRANSITION_MESSAGE_CLEANUP_DAYS` | `7` | Age before cleanup deletes a completed job. The newest failed job per record and process stays until a later job resolves it. |
 | `JOB_CONTEXT` | `None` | Dotted adapter class that captures application context at submission and restores it for each attempt. |
 | `JOB_PROCESS_FINISH` | `None` | Dotted path to an application function that sends buffered job-process reports before exit. |
 
@@ -206,7 +207,6 @@ Run `python manage.py check --tag django_logic` after configuring the applicatio
 | --- | --- |
 | `[unrestorable]` | The saved model, process, action or application context cannot be restored. Check the recorded error and deployed configuration. |
 | `[superseded]` | The record's state changed, so the saved action no longer applies. |
-| `[detect_stuck]` | Maintenance completed a job at its error limit; the following text is its saved error, not an original traceback. |
 | `[timeout]` | The job exceeded its declared attempt timeout. |
 | `[crashed]` | The job process stopped before it recorded a result. Inspect the worker log for its exit or signal. |
 

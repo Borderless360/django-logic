@@ -24,12 +24,13 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.db import DEFAULT_DB_ALIAS, router, transaction
-from django.db.models import Count, F, Min, Q, Window
+from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Window
 from django.db.models.functions import RowNumber
 from django.utils import timezone
 
 from django_logic import conf
 from django_logic.background.models import TransitionMessage
+from django_logic.background.pull import SAFETY_NET_SECONDS
 from django_logic.background.runner import (
     finalize_stuck_attempt,
     run_background_transition,
@@ -64,9 +65,9 @@ def _queue_is_served(queue_name: str, now, window_minutes: int) -> bool:
 
     A long attempt starts nothing new but keeps its row lock, so the lock
     probe tells a busy worker from a missing one. A dead worker's lock dies
-    with its connection. Only a row with no error after its start can be in
-    an attempt, so rows that wait for a retry or spent every attempt are not
-    probed. An outage's failed rows therefore cost no probes.
+    with its connection. Only a row with no error and no deferral after its
+    start can be in an attempt. Rows that wait for a retry, wait for a
+    deferral or spent every attempt are not probed, so they cost no probes.
     """
     recent = now - timedelta(minutes=window_minutes)
     rows = TransitionMessage.objects.filter(queue_name=queue_name)
@@ -78,6 +79,7 @@ def _queue_is_served(queue_name: str, now, window_minutes: int) -> bool:
         return True
     in_attempt = rows.filter(
         Q(last_error_dt__isnull=True) | Q(last_error_dt__lt=F('started_at')),
+        Q(last_deferred_at__isnull=True) | Q(last_deferred_at__lt=F('started_at')),
         is_completed=False, started_at__isnull=False,
     ).values_list('pk', flat=True)
     return any(TransitionMessage.worker_holds_row(pk) for pk in in_attempt)
@@ -159,11 +161,16 @@ def detect_stuck_transitions() -> int:
         )
 
     max_errors = conf.max_errors()
+    # The job process completes its own failure. Maintenance takes a failure that stays for one maintenance interval.
+    new_failure = Q(
+        failure_pending=True, eligible_at__isnull=True, modified__gt=now - timedelta(seconds=SAFETY_NET_SECONDS),
+    )
     stuck_ids = list(
         TransitionMessage.objects
         .filter(is_completed=False)
         .filter(Q(failure_pending=True) | Q(errors_count__gte=max_errors))
         .filter(Q(eligible_at__isnull=True) | Q(eligible_at__lte=now))
+        .exclude(new_failure)
         .values_list('pk', flat=True)
     )
     finalized = 0
@@ -185,6 +192,8 @@ def cleanup_completed_transitions() -> int:
 
     Cleanup keeps the newest failed job per instance and process.
     Its recorded failure explains which business work still needs attention.
+    A later job of that instance and process that completed without failure
+    resolves the failure. Cleanup then deletes the failure with that later job.
 
     Each batch commits separately, so a stopped maintenance process keeps
     earlier progress. A caller's outer transaction still controls its commit.
@@ -205,21 +214,25 @@ def cleanup_completed_transitions() -> int:
         partition_by=[F('app_label'), F('model_name'), F('instance_id'), F('process_name')],
         order_by=[F('completed_at').desc(), F('pk').desc()],
     )).filter(position__gt=1).values('pk')
-    deleted = sum(
-        _delete_in_batches(eligible, alias)
-        for eligible in (
-            # Age alone decides for a job that did not fail, so this read skips every kept failure.
-            completed.filter(ended_in_failure=False, modified__lt=cutoff),
-            failures.filter(modified__lt=cutoff, pk__in=replaced),
-        )
+    # Age alone decides for a job that did not fail, so this read skips every kept failure.
+    deleted = (
+        _delete_in_batches(completed.filter(ended_in_failure=False, modified__lt=cutoff), alias, resolved=failures)
+        + _delete_in_batches(failures.filter(modified__lt=cutoff, pk__in=replaced), alias)
     )
     if deleted:
         logger.info(f'cleanup_completed_transitions: deleted {deleted} rows')
     return deleted
 
 
-def _delete_in_batches(eligible, alias) -> int:
-    """Delete the eligible jobs oldest first. Each batch commits separately."""
+_JOB_KEY = ('app_label', 'model_name', 'instance_id', 'process_name')
+
+
+def _delete_in_batches(eligible, alias, *, resolved=None) -> int:
+    """Delete the eligible jobs oldest first. Each batch commits separately.
+
+    ``resolved`` holds the kept failures. A batch also deletes the failures
+    that one of its jobs resolved.
+    """
     deleted = 0
     while True:
         with transaction.atomic(using=alias):
@@ -229,7 +242,34 @@ def _delete_in_batches(eligible, alias) -> int:
             )
             if not message_ids:
                 break
+            if resolved is not None:
+                deleted += _delete_resolved_failures(resolved, message_ids, alias)
             # Recheck eligibility because a row can change after selection.
             _, counts = eligible.filter(pk__in=message_ids).delete()
+        deleted += counts.get(TransitionMessage._meta.label, 0)
+    return deleted
+
+
+def _delete_resolved_failures(failures, later_job_ids, alias) -> int:
+    """Delete the failures that came before one of these jobs of the same instance and process.
+
+    The read starts from the jobs of one batch and uses the failure index.
+    A kept failure that no job resolves costs this read nothing.
+    """
+    earlier_failure = failures.filter(
+        completed_at__lt=OuterRef('completed_at'), **{name: OuterRef(name) for name in _JOB_KEY},
+    )
+    resolving = (
+        TransitionMessage.objects.using(alias).filter(pk__in=later_job_ids).filter(Exists(earlier_failure))
+        .values(*_JOB_KEY).annotate(latest=Max('completed_at')).order_by()
+    )
+    deleted = 0
+    for job in resolving:
+        latest = job.pop('latest')
+        failure_ids = list(
+            failures.filter(completed_at__lt=latest, **job).select_for_update(skip_locked=True)
+            .values_list('pk', flat=True)
+        )
+        _, counts = failures.filter(pk__in=failure_ids).delete()
         deleted += counts.get(TransitionMessage._meta.label, 0)
     return deleted

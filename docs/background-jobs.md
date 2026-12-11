@@ -198,6 +198,9 @@ the provider receipts stay committed while failure recording uses the default
 connection after the separate job connection closes. Inline test execution still
 obeys any enclosing application transaction.
 
+The job process records its own failure. When another connection holds its job, it waits up to two seconds.
+Maintenance takes a failure only after one maintenance interval, which is one minute.
+
 On the first failure, `exception` is the original object. Recovery carries its saved
 reason and exception class/ancestor names as inert text. Use
 `failure_matches(exception, ErrorType)` or a tuple of types when the outcome depends

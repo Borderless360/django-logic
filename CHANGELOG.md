@@ -20,6 +20,17 @@
   The first failure now writes one ERROR with the traceback.
   Each later attempt writes one WARNING with the attempt number and the time of the first failure.
   `failure_side_effect_error` saves the number and the time.
+- Maintenance could complete a new failure before its job process did.
+  The `record_failure` function and the failure callbacks then received a recorded failure without the original exception.
+  The job process now waits up to two seconds for its own job. Maintenance leaves a new failure to its job process for one maintenance interval.
+- The final failure record named the private class `_RecordedFailure` when maintenance completed the job.
+  The record now carries `failure_types`: the class name of the last failure and the names of its base classes.
+  Every failed job saves these names in `TransitionMessage.failure_types`, with or without `record_failure`.
+  A job whose process stopped without an exception saves an empty list. `failure_type` does not change.
+- Completed-job cleanup kept a failed job after a later job of the same record and process completed without failure.
+  Cleanup now deletes that failure together with the later job. A failure that no later job resolved stays.
+- The queue report asked for a row lock on each deferred job of a queue (#472).
+  It now skips a job whose last attempt ended with a deferral.
 - A superseded job wrote an ERROR line. The library expects this result when the business state changes while a job waits.
   The line is now a WARNING. `completion_kind` and the `[superseded]` text in `last_error_message` do not change.
 - Removed: the check that refused a job argument dictionary with the key `__dl_type__`.

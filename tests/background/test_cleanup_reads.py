@@ -57,3 +57,26 @@ class CleanupReadTests(TestCase):
         # The read by age holds no failed job, so a kept failure costs this read nothing.
         self.assertEqual(_indexes_read(jobs_that_did_not_fail), {'dl_bg_cleanup_age_idx'})
         self.assertIn('dl_bg_failure_idx', _indexes_read(replaced_failures))
+
+    def test_the_read_for_resolved_failures_starts_from_the_expiring_jobs(self):
+        _completed_jobs(5, days_ago=30, failed=True, record='kept-failure')
+        _completed_jobs(1, days_ago=30, failed=True, record='resolved')
+        _completed_jobs(1, days_ago=20, record='resolved')
+
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(cleanup_completed_transitions(), 2)
+
+        read, = [query['sql'] for query in queries if query['sql'].startswith('SELECT') and 'EXISTS' in query['sql']]
+        with connection.cursor() as cursor:
+            for setting in ('enable_seqscan', 'enable_bitmapscan', 'enable_sort'):
+                cursor.execute(f'SET LOCAL {setting} = off')
+            cursor.execute('EXPLAIN (FORMAT JSON) ' + read)
+            plan = cursor.fetchone()[0][0]['Plan']
+        # One lookup in the failure index for each expiring job. The other kept failures are not read.
+        self.assertEqual(
+            _indexes_read(plan), {'django_logic_background_transitionmessage_pkey', 'dl_bg_failure_idx'},
+        )
+        self.assertEqual(
+            list(TransitionMessage.objects.values_list('instance_id', flat=True).order_by('instance_id')),
+            [f'kept-failure-{index}' for index in range(5)],
+        )

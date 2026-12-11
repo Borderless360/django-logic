@@ -222,9 +222,12 @@ Optional callbacks for completed jobs are not retried.
   A failed recording remains pending for maintenance; ordinary workers do not repeat its provider work.
   Otherwise, it records why the business state was left unchanged.
   It writes one WARNING for each job that it completes. A job process that completes its own failure writes no such line.
+  It leaves a new failure to its job process for one maintenance interval.
   It also reports queues without progress, as described under monitoring.
 - `cleanup_completed_transitions` deletes completed jobs older than `TRANSITION_MESSAGE_CLEANUP_DAYS`.
   It keeps the newest failed job per record and process so the failure remains available for investigation.
+  A later job of the same record and process that completes without failure resolves that failure.
+  Cleanup then deletes the failure together with that later job.
   A pass reads the jobs that are old enough to delete, and every failed job.
   It does not read the rest of the job table.
 

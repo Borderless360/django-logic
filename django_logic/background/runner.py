@@ -55,7 +55,7 @@ from typing import Any
 
 from django.apps import apps
 from django.conf import settings
-from django.db import DEFAULT_DB_ALIAS, DatabaseError, OperationalError, router, transaction
+from django.db import DEFAULT_DB_ALIAS, DatabaseError, OperationalError, connections, router, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -67,8 +67,10 @@ from django_logic.background.observability import set_sentry_context
 from django_logic.background.serializers import deserialize_kwargs
 from django_logic.background.transitions import BackgroundTransition
 from django_logic.commands import _command_name, _run_in_savepoint, write_failed_state
+from django_logic.database import limited_lock_wait
 from django_logic.logger import TransitionEventType, _running_job_attempt, transition_logger
 from django_logic.process import _iter_process_tree, _transition_context
+from django_logic.state import ROW_LOCK_WAIT_SECONDS
 
 
 @dataclass
@@ -228,12 +230,16 @@ def _finalize_stuck_attempt(transition_message_id, *, exception=None, measure_du
     """Complete a failed job. A job process passes its own ``exception``. Maintenance passes none."""
     hooks = None
     with transaction.atomic():
+        rows = TransitionMessage.objects.filter(pk=transition_message_id, is_completed=False)
         try:
-            transition_message = (
-                TransitionMessage.objects
-                .select_for_update(nowait=True)
-                .get(pk=transition_message_id, is_completed=False)
-            )
+            if (exception is not None and ROW_LOCK_WAIT_SECONDS > 0
+                    and connections[DEFAULT_DB_ALIAS].vendor == 'postgresql'):
+                # Another connection can hold this job for a moment to check its queue.
+                # The job process waits for its own job, as a state change waits for a business row.
+                with limited_lock_wait(DEFAULT_DB_ALIAS, ROW_LOCK_WAIT_SECONDS):
+                    transition_message = rows.select_for_update().get()
+            else:
+                transition_message = rows.select_for_update(nowait=True).get()
         except TransitionMessage.DoesNotExist:
             return False
         except OperationalError:
@@ -358,14 +364,18 @@ def _finalize_stuck_row(
     )
 
 
+def _failure_type_names(error):
+    """Name the class of a failure and its base classes. A recorded failure carries its saved names."""
+    if isinstance(error, _RecordedFailure):
+        return list(error.type_names)
+    return [f'{cls.__module__}.{cls.__qualname__}' for cls in type(error).__mro__ if issubclass(cls, BaseException)]
+
+
 def _mark_failure_pending(job, error=None):
     job.failure_pending = True
     fields = ['failure_pending', 'modified']
     if error is not None:
-        job.failure_types = [
-            f'{cls.__module__}.{cls.__qualname__}' for cls in type(error).__mro__
-            if issubclass(cls, BaseException)
-        ]
+        job.failure_types = _failure_type_names(error)
         fields.append('failure_types')
     job.save(using=job._state.db, update_fields=fields)
 
@@ -508,18 +518,20 @@ def _complete_terminal_failure(
 
 
 def _finish_failed_job(job, error, *, measure_duration):
+    # Every failed job saves the class names of its last failure. Maintenance reads them when no exception object exists.
+    job.failure_types = _failure_type_names(error)
     job.mark_as_completed(measure_duration=measure_duration, ended_in_failure=True)
     fields = {
         'job_failure': 'final', 'job_model': job.recorded_model_label,
         'job_process': job.process_name, 'job_transition': job.transition_name,
-        'failure_type': type(error),
+        'failure_type': type(error), 'failure_types': job.failure_types,
     }
 
     def log_failure():
         transition_logger.info(
             'Background job %s.%s.%s finished in failure (%s).',
             fields['job_model'], fields['job_process'], fields['job_transition'],
-            fields['failure_type'].__qualname__, extra=fields,
+            fields['failure_types'][0] if fields['failure_types'] else 'no exception class', extra=fields,
         )
 
     transaction.on_commit(log_failure, using=job._state.db, robust=True)

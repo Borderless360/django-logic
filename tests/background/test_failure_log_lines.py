@@ -1,7 +1,9 @@
 """Log lines for failed, repeated and superseded jobs say what happened, at the right level."""
 import logging
+from datetime import timedelta
 
 from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 
 from django_logic.background.models import TransitionMessage
 from django_logic.background.pull import run_once
@@ -47,6 +49,7 @@ class FailureCompletionLogTests(FailureFixture, TestCase):
         job = self.enqueue()
         TransitionMessage.objects.filter(pk=job.pk).update(
             failure_pending=True, errors_count=1, last_error_message='provider rejected this work',
+            modified=timezone.now() - timedelta(minutes=2),
         )
         with self.assertLogs('django-logic', level='WARNING') as logs:
             self.assertEqual(detect_stuck_transitions(), 1)
