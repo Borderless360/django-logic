@@ -185,7 +185,7 @@ class WorkerSlotReuseTests(TransactionTestCase):
     def test_a_full_worker_runs_maintenance_before_its_attempt_finishes(self):
         self._enqueue('waiting', wait_for_maintenance=True)
 
-        def record_maintenance(queues):
+        def record_maintenance(queues, **options):
             _write_event(self.directory, 'maintenance')
 
         with patch.object(pull, '_run_safety_nets', record_maintenance), \

@@ -125,18 +125,22 @@ Monitor the worker process directly:
 - `python manage.py dl_transitions` during an incident: it lists the
   uncompleted rows and names the ones nothing is serving.
 
-`detect_stuck_transitions` already reports rows that have waited past
-the retry window with no attempt started, in one line per queue. When no
-worker started a row from that queue inside the window and none holds one
-now, the line is an ERROR. It names the oldest row, the count behind it
-and the `dl_worker` line that would serve the queue. That log line is the
-one to page on. When a worker still takes rows from the queue, the queue
-is behind, and the line is a WARNING: a backlog drains in turn, so it is
-no reason to page. A worker can serve several queues. If work from its other queues fills every
-slot for the whole window, a queue it serves still gets the ERROR, because
-nothing has run from that queue for that long. Give that queue its own
-worker or more slots. The ERROR only fires while some worker is alive to
-run it, which is why the process alert comes first.
+Maintenance reports jobs that never started.
+`detect_stuck_transitions` writes one line for each queue whose jobs waited longer than the retry window without a first attempt.
+The line is an ERROR when no worker started a job of that queue in the window and no worker holds one now.
+It names the oldest job, the number of jobs behind it, and the `dl_worker` command that serves the queue. Alert on this line.
+The line is a WARNING when a worker still takes jobs from the queue. The queue is behind, and its jobs run in turn.
+
+A worker can serve several queues. When jobs of its other queues fill every slot for the whole window, a queue that it serves still gets the ERROR.
+Give that queue its own worker, or give the worker more slots.
+Maintenance runs inside a worker, so no line appears when no worker runs. That is why the process alert comes first.
+
+The queue report does not cover two cases:
+
+- A job that keeps deferring. It has a first attempt, so the queue report does not include it.
+  Maintenance writes one WARNING an hour for each queue and transition whose jobs still defer more than 24 hours after their first start.
+- A job that lost its worker after its first attempt, on a queue that no worker serves now.
+  `dl_transitions` lists it. A call for its record gets the refusal reason `background_stranded` after the retry window.
 
 ## Warning and error lines
 
@@ -153,6 +157,7 @@ The worker and maintenance lines use the `django-logic` logger. The job lines us
 | ERROR `pull: could not record the result for TransitionMessage#…` | A database error stopped the worker when it saved a failure. The worker keeps the failure and tries again. | Check that the database is available. |
 | WARNING `pull: maintenance exceeded its 60s limit` or `pull: maintenance stopped with exit code …` | A maintenance pass did not finish. The next pass repeats its work. | If the line repeats, look for a blocked deletion or a slow callback. |
 | ERROR `tr_id Fail action=… instance=… job=…` | One attempt of a job failed. The record field `job_failure` is `attempt`. | Nothing for one line. The job retries up to the error limit. |
+| WARNING `report_deferring_jobs: queue …, transition …: … still defer more than 24 hours after the first start` | Jobs defer again and again. Each record refuses other transitions of the process while its job waits. | Find what the jobs wait for. The application decides when the wait must end. |
 | WARNING `Maintenance completed TransitionMessage#… as failed` | Maintenance completed a failed job, because no job process did. The line gives the reason and the last error. | Read the last error. Find why the job process stopped. |
 | ERROR `Background job … could not record its required business failure` | The `record_failure` function raised for the first time. The job stays uncompleted. | Correct the function or the business record. Maintenance tries again. |
 | WARNING `Background job … still cannot record its required business failure` | A later attempt of the same failure record raised. The line gives the attempt number and the time of the first failure. | The same as for the first failure. |
@@ -199,10 +204,30 @@ python manage.py dl_transitions
 python manage.py dl_transitions --send 1234
 ```
 
-`dl_transitions` lists every uncompleted background transition and says why
-each one is not moving: it has spent every attempt, it waits out the retry
-pause, its last attempt has no recorded result, or it waits for worker capacity.
-Use `--queues` to filter the list.
+`dl_transitions` lists every uncompleted background transition, oldest first. Use `--queues` to filter the list.
+Each line gives the job ID, the model and record, the process and action, and these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `queue` | The queue of the job. |
+| `errors` | The recorded errors. The job completes as failed at `TRANSITION_MESSAGE_MAX_ERRORS`. |
+| `start_attempts` | The times that a worker selected the job. |
+| `deferrals` | The times that the job raised `Defer`. |
+| `age` | The minutes since the job was submitted. |
+
+The end of the line says why the job is not complete:
+
+| Reason | Meaning |
+| --- | --- |
+| `business work has failed; maintenance retries recording the required failure outcome` | The `record_failure` function has not saved its record yet. |
+| `waiting until <time>: <reason>` | The job deferred. It runs again after that time. |
+| `at TRANSITION_MESSAGE_MAX_ERRORS` | The job spent every attempt. Maintenance completes it as failed. |
+| `waiting out the retry pause after its last error` | The job runs again after `TRANSITION_MESSAGE_RETRY_MINUTES`. |
+| `retry wait cleared; a worker may claim it` | `--send` cleared the wait. |
+| `an attempt has started it with no recorded result` | The job runs now, or its worker stopped and another worker must take it. |
+| `claimable, and waiting its turn` | A worker serves the queue, and the job waits for a free slot. |
+| `claimable, with no recent queue progress` | No worker takes jobs from this queue. Start one. |
+| `claimable now` | A worker takes the job at its next selection. |
 
 `--send <pk>` clears the retry wait on one job and wakes its workers.
 The job can then run when a worker has capacity. The command runs no business functions itself.

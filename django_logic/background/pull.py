@@ -162,7 +162,11 @@ def _supervisor_transaction(alias):
         yield
 
 
-def _start_attempt(pk: int | None, attempts: dict[int, _Attempt], *, pending, queues=()) -> None:
+def _hour() -> int:
+    return int(time.time() // 3600)
+
+
+def _start_attempt(pk: int | None, attempts: dict[int, _Attempt], *, pending, queues=(), hourly=False) -> None:
     """Fork one attempt or maintenance pass and track its deadline.
 
     The worker and the job process must not share a database
@@ -210,7 +214,7 @@ def _start_attempt(pk: int | None, attempts: dict[int, _Attempt], *, pending, qu
         status = 1
         try:
             if pk is None:
-                _run_safety_nets(queues)
+                _run_safety_nets(queues, hourly=hourly)
             else:
                 run_claimed_transition(pk)
             status = 0
@@ -490,17 +494,21 @@ def _record_attempt_error(pk: int, message: str) -> None:
         )
 
 
-def _run_safety_nets(queues=()) -> None:
+def _run_safety_nets(queues=(), *, hourly=False) -> None:
     """Complete jobs at the error limit, report jobs that never started,
-    and remove old completed jobs. The worker schedules these checks."""
+    and remove old completed jobs. The worker schedules these checks.
+
+    The first pass of each hour also reports the jobs that still defer after 24 hours.
+    """
     from django_logic.background.safety_nets import (
         cleanup_completed_transitions,
         detect_stuck_transitions,
+        report_deferring_jobs,
     )
-
 
     for step in (
         detect_stuck_transitions,
+        *((report_deferring_jobs,) if hourly else ()),
         cleanup_completed_transitions,
     ):
         try:
@@ -622,6 +630,7 @@ def run_worker(
     attempts: dict[int, _Attempt] = {}
     pending: deque[_Attempt] = deque()
     last_safety_net = None
+    last_report_hour = None
     stop_requested = stop_requested or (lambda: False)
     while True:
         if stop_requested():
@@ -692,8 +701,10 @@ def run_worker(
         if (not stop_requested() and not safety_net_running
                 and (last_safety_net is None or forever or claimed_any)
                 and (last_safety_net is None or now - last_safety_net >= SAFETY_NET_SECONDS)):
+            hour = _hour()
             try:
-                _start_attempt(None, attempts, pending=pending, queues=queues)
+                _start_attempt(None, attempts, pending=pending, queues=queues, hourly=hour != last_report_hour)
+                last_report_hour = hour
             except Exception as exc:
                 logger.error('pull: could not start maintenance: %s', exc)
                 close_old_connections()

@@ -60,6 +60,20 @@ Direct execution and `retry_pending()` also respect `eligible_at`.
 The operator's `--send` command refuses to override a future deferral.
 `retry_status()` treats deferred jobs as waiting through `eligible_at`, with the normal retry window allowed for pickup afterward.
 
+`Defer` has no limit. A job can defer again and again, and its record refuses other transitions of that process while the job waits.
+The application decides when a wait must end. Count the attempts in the side effect, or compare the time with a saved deadline, and raise an error after that limit.
+Maintenance writes one WARNING an hour for each queue and transition whose jobs still defer more than 24 hours after their first start.
+The line names the oldest job, its deferral count and its last reason. Read the same fields from the unfinished jobs:
+
+```sql
+SELECT id, queue_name, transition_name, instance_id, deferral_count, first_started_at, last_deferral_reason
+FROM django_logic_background_transitionmessage
+WHERE NOT is_completed AND deferral_count > 0
+ORDER BY first_started_at;
+```
+
+A change of the business state also ends a wait. The job then completes as superseded at its next attempt.
+
 ## Required follow-up
 
 `callbacks` are best-effort. A crash can lose them.

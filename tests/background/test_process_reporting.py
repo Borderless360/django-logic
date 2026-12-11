@@ -84,16 +84,16 @@ def hold_python_finish():
     ctypes.PyDLL(None).sleep(30)
 
 
-def _report(*args):
+def _report(*args, **options):
     logger.warning('job report')
 
 
-def _raise_after_report(*args):
+def _raise_after_report(*args, **options):
     _report()
     raise RuntimeError('job failed')
 
 
-def _hang(*args):
+def _hang(*args, **options):
     time.sleep(30)
 
 
@@ -410,7 +410,7 @@ class ProcessReportingTests(TransactionTestCase):
 
     @override_settings(DJANGO_LOGIC=_finish_settings())
     def test_hard_job_exit_does_not_claim_report_delivery(self):
-        _, attempt = self._start(pk=1, body=lambda *args: os._exit(17))
+        _, attempt = self._start(pk=1, body=lambda *args, **options: os._exit(17))
         self._wait()
         self.assertIsNone(attempt.work_exit_code)
         self.assertEqual(attempt.exit_code, 17)

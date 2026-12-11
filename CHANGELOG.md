@@ -27,6 +27,9 @@
   The record now carries `failure_types`: the class name of the last failure and the names of its base classes.
   Every failed job saves these names in `TransitionMessage.failure_types`, with or without `record_failure`.
   A job whose process stopped without an exception saves an empty list. `failure_type` does not change.
+- A job that deferred again and again had no report, and its record refused other transitions of that process.
+  Maintenance now writes one WARNING an hour for each queue and transition whose jobs still defer more than 24 hours after their first start.
+  The line gives the number of jobs, the oldest job, its deferral count and its last reason. The report changes no job.
 - Completed-job cleanup kept a failed job after a later job of the same record and process completed without failure.
   Cleanup now deletes that failure together with the later job. A failure that no later job resolved stays.
 - The queue report asked for a row lock on each deferred job of a queue (#472).

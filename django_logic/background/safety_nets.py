@@ -13,6 +13,8 @@ What each one owns:
 * :func:`detect_stuck_transitions` — finalize rows stuck at
   ``MAX_ERRORS``, and report, once per queue, rows that wait past the
   retry window.
+* :func:`report_deferring_jobs` — report, once per queue and transition,
+  jobs that still defer more than 24 hours after their first start.
 * :func:`cleanup_completed_transitions` — delete old completed rows,
   keeping the newest terminal-failure row per instance and process.
 
@@ -39,6 +41,9 @@ from django_logic.logger import logger
 
 
 _CLEANUP_BATCH_SIZE = 1000
+
+#: A job that still defers this long after its first start is reported.
+DEFERRAL_REPORT_HOURS = 24
 
 
 def _claimable(queues: list[str] | None = None):
@@ -185,6 +190,48 @@ def detect_stuck_transitions() -> int:
                 f'TransitionMessage#{pk}: {e}'
             )
     return finalized
+
+
+def report_deferring_jobs() -> int:
+    """Warn about the jobs that still defer more than 24 hours after their first start.
+
+    ``Defer`` has no limit, and the record accepts no other transition of the
+    process while its job waits. The application decides when a wait must end,
+    so this report changes no job. It writes one line for each queue and
+    transition, and returns the number of lines.
+    """
+    now = timezone.now()
+    # The last attempt of these jobs did not end with an error, so the error limit does not end them.
+    deferring = TransitionMessage.objects.filter(
+        Q(last_error_dt__isnull=True) | Q(last_error_dt__lt=F('last_deferred_at')),
+        is_completed=False, failure_pending=False, deferral_count__gt=0,
+        first_started_at__lt=now - timedelta(hours=DEFERRAL_REPORT_HOURS),
+    )
+    groups = (
+        deferring.values('queue_name', 'transition_name').annotate(jobs=Count('pk'))
+        .order_by('queue_name', 'transition_name')
+    )
+    lines = 0
+    for group in groups:
+        oldest = (
+            deferring.filter(queue_name=group['queue_name'], transition_name=group['transition_name'])
+            .order_by('first_started_at', 'pk').first()
+        )
+        if oldest is None:
+            continue
+        logger.warning(
+            'report_deferring_jobs: queue %r, transition %r: %s more than %s hours after the first start. '
+            'The oldest is TransitionMessage#%s (%s#%s): first start %s hours ago, %s deferrals, last reason %r. '
+            'A record accepts no other transition of the process while its job defers. '
+            'Find what these jobs wait for.',
+            group['queue_name'], group['transition_name'],
+            f"{group['jobs']} jobs still defer" if group['jobs'] > 1 else '1 job still defers',
+            DEFERRAL_REPORT_HOURS, oldest.pk, oldest.recorded_model_label, oldest.instance_id,
+            int((now - oldest.first_started_at).total_seconds() // 3600), oldest.deferral_count,
+            oldest.last_deferral_reason,
+        )
+        lines += 1
+    return lines
 
 
 def cleanup_completed_transitions() -> int:
