@@ -10,7 +10,6 @@ took it must never release: a State holding no token deletes the key
 outright, which would free a lock another transition holds.
 """
 from tests import unbind_model_process
-from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase
 
@@ -101,8 +100,6 @@ class RunTests(TestCase):
     def setUp(self):
         ProcessManager.bind_model_process(Invoice, LockFreeProcess, state_field='status')
         self.addCleanup(unbind_model_process, Invoice, LockFreeProcess)
-        cache.clear()
-        self.addCleanup(cache.clear)
         _ran.clear()
         self.invoice = Invoice.objects.create(status='draft')
 
@@ -146,8 +143,6 @@ class BackgroundInFlightTests(TestCase):
     def setUp(self):
         ProcessManager.bind_model_process(Invoice, LockFreeProcess, state_field='status')
         self.addCleanup(unbind_model_process, Invoice, LockFreeProcess)
-        cache.clear()
-        self.addCleanup(cache.clear)
         _ran.clear()
         self.invoice = Invoice.objects.create(status='draft')
         TransitionMessage.objects.create(

@@ -5,7 +5,6 @@ An ordinary test exception is not proof of hard process-stop recovery.
 Real background-worker recovery tests live in tests.background.
 """
 
-from django.core.cache import cache
 from django.test import tag
 
 from django_logic.state import State
@@ -99,7 +98,6 @@ class TestCrashDuringSideEffects(StabilityTestCase):
 
         order.status = 'approved'
         order.save(update_fields=['status'])
-        cache.clear()
 
         process2 = process_cls(field_name='status', instance=order)
         process2.fulfill()
@@ -177,7 +175,6 @@ class TestMaxRetriesExhausted(StabilityTestCase):
             order.status = 'approved'
             order.side_effect_log = ''
             order.save(update_fields=['status', 'side_effect_log'])
-            cache.clear()
 
             def always_failing(instance, **kwargs):
                 raise ValueError(f"Attempt {i + 1}")

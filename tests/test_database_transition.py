@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.db import connection, connections, IntegrityError
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
@@ -114,7 +113,6 @@ class CompletionProcess(Process):
 class DatabaseTransitionTests(TransactionTestCase):
     """Real commits and independent processes exercise transaction rollback and crash recovery."""
     def setUp(self):
-        cache.clear()
         for process in (DatabaseProcess, CachedProcess, CompletionProcess):
             ProcessManager.bind_model_process(Order, process, state_field='status')
             self.addCleanup(unbind_model_process, Order, process)

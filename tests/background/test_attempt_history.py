@@ -5,7 +5,6 @@ import threading
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.db import connection, connections, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -100,8 +99,6 @@ class LoggedReceiptFailureProcess(Process):
 @override_settings(DJANGO_LOGIC=SETTINGS)
 class AttemptHistoryTests(TestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.widget = Widget.objects.create()
 
     def enqueue(self):
@@ -296,8 +293,6 @@ class AttemptHistoryPostgresTests(TransactionTestCase):
     databases = '__all__'
 
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.widget = Widget.objects.create()
 
     def test_non_atomic_error_identifies_action_record_and_job_without_arguments(self):

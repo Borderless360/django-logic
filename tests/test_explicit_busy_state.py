@@ -1,5 +1,4 @@
 """A background submission saves its busy state and job together."""
-from django.core.cache import cache
 from django.db.models.signals import post_save
 from django.test import TestCase, override_settings
 
@@ -50,8 +49,6 @@ class BackgroundBusyStateTests(TestCase):
             Invoice, BrokenBusyProcess, state_field='status')
         self.addCleanup(unbind_model_process, Invoice, ExplicitBusyProcess)
         self.addCleanup(unbind_model_process, Invoice, BrokenBusyProcess)
-        cache.clear()
-        self.addCleanup(cache.clear)
 
     def test_submission_saves_busy_state_with_its_unfinished_job(self):
         invoice = Invoice.objects.create(status='draft')

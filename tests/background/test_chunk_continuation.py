@@ -3,7 +3,6 @@ from datetime import timedelta
 import os
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.db import transaction
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
@@ -53,8 +52,6 @@ class ChunkImportProcess(Process):
 @override_settings(DJANGO_LOGIC=dl_settings(BACKGROUND_EXECUTION='pull'))
 class ChunkContinuationTests(TransactionTestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         ProcessManager.bind_model_process(Widget, ChunkImportProcess, state_field='status')
         self.addCleanup(unbind_model_process, Widget, ChunkImportProcess)
         self.widget = Widget.objects.create(status='importing', kwargs_seen={'cursor': 0})

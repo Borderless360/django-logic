@@ -6,7 +6,6 @@ must clear the retry wait on one row without running anything itself.
 from datetime import timedelta
 from io import StringIO
 
-from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
@@ -89,8 +88,6 @@ class ListUncompletedTests(TestCase):
         self.assertIn('an attempt has started it', self._listing())
 
     def assert_finished_attempt_has_queue_guidance(self, **updates):
-        cache.clear()
-        self.addCleanup(cache.clear)
         now = timezone.now()
         row = self._row(
             queue='retry_without_worker', created=now - timedelta(hours=4),

@@ -2,7 +2,6 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.db.models import QuerySet
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -36,8 +35,6 @@ class RetentionProcess(Process):
 ))
 class JobCleanupTests(TestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         ProcessManager.bind_model_process(Widget, RetentionProcess, state_field='status')
         self.addCleanup(unbind_model_process, Widget, RetentionProcess)
         self.widget = Widget.objects.create()

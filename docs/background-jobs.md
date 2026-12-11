@@ -19,6 +19,8 @@ The call validates the request and saves the job with any declared in-progress s
 Accepted work is not completed work. A worker can start the job after its submission transaction commits.
 Only one unfinished job can exist for a record and process.
 `AlreadyInProgress` means the new request was not accepted.
+When no worker retries the unfinished job any longer, the refusal is plain `TransitionNotAllowed` with reason `background_stranded`.
+Check that a worker serves the queue of that job.
 Applications that combine refresh requests must save their own requested version or dirty flag.
 
 ## Preparing a submission

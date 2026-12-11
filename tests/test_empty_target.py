@@ -2,7 +2,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
-from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.db import close_old_connections, connections, transaction
 from django.test import TestCase, TransactionTestCase
@@ -16,8 +15,6 @@ from tests.stability.base import requires_postgres
 
 class EmptyTargetTests(TestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.widget = Widget.objects.create(status='draft')
 
     def test_reset_saves_an_empty_status(self):
@@ -71,8 +68,6 @@ class EmptyTargetTests(TestCase):
 @requires_postgres
 class ConcurrentEmptyTargetTests(TransactionTestCase):
     def test_reset_waits_for_another_writer_and_cannot_overwrite_its_result(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         widget = Widget.objects.create(status='draft')
         locked, release = Event(), Event()
 

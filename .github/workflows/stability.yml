@@ -38,16 +38,6 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6380:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - uses: actions/checkout@v4
 
@@ -61,7 +51,7 @@ jobs:
           POSTGRES_DRIVER: ${{ matrix.driver }}
         run: |
           python -m pip install --upgrade pip
-          pip install -e . "Django~=${{ matrix.django }}.0" "redis>=4.2"
+          pip install -e . "Django~=${{ matrix.django }}.0"
           if [ "$POSTGRES_DRIVER" = "psycopg" ]; then
             pip install "psycopg[binary]>=3.2"
           else
@@ -85,7 +75,7 @@ jobs:
           assert importlib.util.find_spec(other) is None, f'{other} must not be installed'
           PY
 
-      - name: Run PostgreSQL and Redis tests
+      - name: Run PostgreSQL tests
         env:
           DJANGO_SETTINGS_MODULE: tests.settings_stability
           POSTGRES_HOST: localhost
@@ -93,5 +83,4 @@ jobs:
           POSTGRES_DB: django_logic_test
           POSTGRES_USER: django_logic
           POSTGRES_PASSWORD: django_logic
-          REDIS_URL: redis://localhost:6380/0
         run: python tests/manage.py test --verbosity=2

@@ -5,7 +5,6 @@ and never lies about what it wrote. The attempt-start stamp survives a
 crashed attempt. Each pin was written after a consumer hit the defect.
 """
 from django.core.exceptions import ImproperlyConfigured
-from django.core.cache import cache
 from django.db.models.signals import pre_save
 from django.test import TestCase, override_settings
 
@@ -68,7 +67,6 @@ class RejectedStateWriteTests(_BindCleanup, TestCase):
         super().setUp()
         ProcessManager.bind_model_process(
             Invoice, RejectedTargetWriteProcess, state_field='status')
-        cache.clear()
 
         def veto(sender, instance, **kwargs):
             if instance.status == 'rejected_target':
@@ -160,7 +158,6 @@ class AttemptStampDurabilityTests(_BindCleanup, TestCase):
 
     def setUp(self):
         super().setUp()
-        cache.clear()
 
     def test_attempt_stamp_survives_the_attempt_rolling_back(self):
         """started_at is committed before the attempt, so a worker that dies
@@ -198,7 +195,6 @@ class FailedStateWriteHonestyTests(_BindCleanup, TestCase):
         super().setUp()
         ProcessManager.bind_model_process(
             Invoice, RejectedFailedStateWriteProcess, state_field='status')
-        cache.clear()
 
         def veto(sender, instance, **kwargs):
             if instance.status == 'rf_refused':
@@ -317,7 +313,6 @@ class MtiBindingTests(TestCase):
         ProcessManager.bind_model_process(
             MtiChild, ChildFlow, state_field='status')
 
-        cache.clear()
         child = MtiChild.objects.create(status='draft')
         child.mti_flow.go()
         child.refresh_from_db()

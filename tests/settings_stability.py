@@ -1,11 +1,11 @@
 """
-Django settings for stability tests.
+Django settings for the full suite.
 
-Requires PostgreSQL and Redis (vs SQLite + LocMemCache for unit tests).
-These are needed for:
+Requires PostgreSQL (vs SQLite for the local tests).
+It is needed for:
   - select_for_update (not supported by SQLite)
   - Proper transaction isolation (SQLite serializes all writes)
-  - Cache entries shared across processes
+  - Worker processes and notifications
 """
 import os
 
@@ -27,13 +27,6 @@ DATABASES = {
         },
         'CONN_MAX_AGE': 0,
         'CONN_HEALTH_CHECKS': True,
-    }
-}
-
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-        'LOCATION': os.environ.get('REDIS_URL', 'redis://localhost:6379/1'),
     }
 }
 

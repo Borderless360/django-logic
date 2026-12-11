@@ -1,7 +1,6 @@
 """A job stops when its original database transaction ends unexpectedly."""
 from contextlib import contextmanager
 from unittest.mock import patch
-from django.core.cache import cache
 from django.db import connections
 from django.test import TransactionTestCase, override_settings
 
@@ -65,7 +64,6 @@ class JobTransactionTests(TransactionTestCase):
 
         for process_class in [LostBeforeNextProcess, LostBeforeCompletionProcess]:
             with self.subTest(process=process_class.__name__):
-                cache.clear()
                 instance = Widget.objects.create()
                 process_class(field_name='status', instance=instance).submit()
                 row = TransitionMessage.objects.get(instance_id=str(instance.pk))

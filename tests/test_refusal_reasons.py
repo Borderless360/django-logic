@@ -6,7 +6,6 @@ from datetime import timedelta
 from threading import Barrier
 from unittest.mock import Mock
 
-from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
@@ -49,8 +48,6 @@ class ReasonValueTests(SimpleTestCase):
 
 class ResolverReasonTests(TestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.invoice = Invoice.objects.create(status='draft')
 
     def process(self, process_class):
@@ -470,8 +467,6 @@ class ExecutionGateProcess(Process):
 @override_settings(DJANGO_LOGIC=dl_settings(TRANSITION_MESSAGE_RETRY_MINUTES=2))
 class ExecutionGateReasonTests(TestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.invoice = Invoice.objects.create(status='draft')
 
         self.process = ExecutionGateProcess(instance=self.invoice, field_name='status')

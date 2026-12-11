@@ -296,9 +296,7 @@ class TestOrderFulfilment(ProcessScenario):
 
 For deployment-wide inline tests, call `django_logic.conf.enable_sync()` in test settings and set
 `DJANGO_LOGIC['BACKGROUND_EXECUTION'] = 'sync'`. Boot refuses that setting without the explicit opt-in.
-Production deployments normally use `pull`. Business code can use `django_logic.background.sync_execution()` for one block that needs an immediate result.
-That block runs in the caller's process and starts no retry loop.
-A committed unfinished job can still be claimed by workers serving its queue.
+Production deployments normally use `pull`. See [inline execution](https://github.com/Borderless360/django-logic/blob/master/docs/reference.md#inline-execution) for `sync_execution()`, which runs one block inline.
 See the [testing guide](https://github.com/Borderless360/django-logic/blob/master/docs/TESTING_GUIDE.md) for database requirements, transaction behavior and the scenario catalog.
 
 ## Background transitions
@@ -369,7 +367,9 @@ The worker completes the job as `superseded` and skips its side effects.
   including recovery after a worker stops. See [required failure records](docs/background-jobs.md#required-failure-records).
 - While a row is uncompleted, a second background transition on the same
   instance and process raises `AlreadyInProgress`, and a synchronous transition
-  on it raises `TransitionTemporarilyUnavailable`. Keep required functions in
+  on it raises `TransitionTemporarilyUnavailable`. When no worker retries the
+  job any longer, both raise plain `TransitionNotAllowed` with reason
+  `background_stranded`. Keep required functions in
   the job that performs the work, or save business jobs with the result that requests them.
   Callbacks run after completion and are suitable only for optional work.
 
@@ -423,10 +423,10 @@ python tests/manage.py test          # SQLite suite
 python tests/manage.py test tests.test_transition
 ```
 
-The default suite runs the tests that SQLite and the local cache support.
-To run every test, start PostgreSQL and Redis, then use
+The default suite runs the tests that SQLite supports.
+To run every test, start PostgreSQL, then use
 `DJANGO_SETTINGS_MODULE=tests.settings_stability python tests/manage.py test` on Linux.
-Set `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `REDIS_URL` for your test services.
+Set `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` for your test service.
 The full suite also checks the SQLite rejection using its second database.
 A skipped test or an empty selection fails the run.
 

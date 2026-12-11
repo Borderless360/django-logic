@@ -8,7 +8,6 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, InterfaceError, OperationalError, connection, connections, transaction
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
@@ -112,7 +111,6 @@ class NonAtomicProviderTests(TransactionTestCase):
     databases = '__all__'
 
     def setUp(self):
-        cache.clear()
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.request_path = str(Path(self.directory.name) / 'requests')

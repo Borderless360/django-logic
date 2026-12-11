@@ -10,7 +10,7 @@ also attach `user_message`, ready to display. `str(error)` contains diagnostic d
 | `permission` | A process or transition permission check failed. |
 | `condition` | A process or transition condition check failed. |
 | `source_state` | The current or persisted state is outside the transition's sources. |
-| `locked` | The state lock could not be acquired. |
+| `locked` | Another transaction holds the business row, or a side effect calls an action on the state field of its own action. |
 | `background_in_flight` | An uncompleted background transition still has retry coverage. |
 | `background_stranded` | An uncompleted background transition is no longer being retried. |
 | `ambiguous` | More than one transition passed the checks for this action. |
@@ -18,13 +18,13 @@ also attach `user_message`, ready to display. `str(error)` contains diagnostic d
 An undeclared action raises `AttributeError` at lookup. Use `hasattr(process, name)` to check whether a process declares an action.
 
 A PostgreSQL row-lock timeout raises `TransitionTemporarilyUnavailable` with reason `locked`.
-A state-lock refusal raises plain `TransitionNotAllowed` with that same reason.
+Another transaction held the business row for more than two seconds. A short retry can succeed.
+A plain `TransitionNotAllowed` with the same reason has one cause.
+A side effect called an action on the state field that its own action changes. A retry cannot succeed.
+Move that call to a callback, or to the job that performs the work.
 Use the exception type, not `reason='locked'` alone, to decide whether to suggest a short retry.
-On PostgreSQL, a plain state-lock refusal can mean a nested call to the same record, or a lock left after a process stopped or lost its connection.
-Inspect nested side effects and concurrent transactions touching the same row.
 
-
-Do not remove a lock while another call may still act on the record.
+The library keeps no lock table. PostgreSQL releases a row lock when its transaction ends, also after a process stops.
 SQLite is supported only for single-process tests; concurrent production state guarantees require PostgreSQL.
 When declarations share an action name, prefer a transition whose sources
 include the current state and whose process permissions and conditions pass.

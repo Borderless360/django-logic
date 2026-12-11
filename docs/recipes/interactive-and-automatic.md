@@ -46,8 +46,8 @@ The queue choice does not replace application authorization.
 
 An accepted request is not a completed export.
 The user interface shows `building`, then `ready` or `failed` from the saved business record.
-Use an ordinary synchronous `Transition` when the caller must receive the completed result before returning.
-Do not make that decision depend on whether the caller happens to be a test.
+When every caller must receive the completed result, declare an ordinary synchronous `Transition`.
+When one caller needs the result at once, see [inline execution](../reference.md#inline-execution).
 
 Keep the business function independent of queue names and worker configuration.
 Use application records to preserve results that a retry must reuse.
@@ -60,7 +60,7 @@ Save their submissions and the parent's required check together, then let that c
 See [work on related records](related-records.md).
 Optional callbacks can report observations, but must not be the only place that submits required work.
 
-`sync_execution()` runs the same saved jobs inline for tests.
+`sync_execution()` runs the same saved jobs inline.
 It does not repeatedly run deferred work until every related job finishes.
 Tests that exercise a waiting parent should run its pending job again after the child jobs finish.
 Check both saved business results and job outcomes.

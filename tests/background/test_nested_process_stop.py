@@ -14,7 +14,7 @@ from django_logic.background.pull import run_once
 from django_logic.state import State
 from tests import dl_settings
 from tests.background.models import Widget
-from tests.stability.base import requires_postgres, requires_real_redis
+from tests.stability.base import requires_postgres
 
 
 def stop_first_call(instance, *, marker_path, stop, **kwargs):
@@ -46,7 +46,6 @@ class ParentStopProcess(Process):
 
 
 @requires_postgres
-@requires_real_redis
 @override_settings(DJANGO_LOGIC=dl_settings(BACKGROUND_EXECUTION='pull',
                                             TRANSITION_MESSAGE_RETRY_MINUTES=0))
 class NestedProcessStopTests(TransactionTestCase):

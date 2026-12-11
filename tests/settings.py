@@ -60,14 +60,6 @@ DATABASES['other'] = {
     'NAME': ':memory:',
 }
 
-# The full suite uses Redis through settings_stability.py.
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-        'LOCATION': 'django_logic',
-    }
-}
-
 ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
 from django_logic.conf import enable_sync

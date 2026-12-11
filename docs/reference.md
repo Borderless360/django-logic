@@ -14,6 +14,7 @@ Business rules belong in application functions. Worker configuration belongs in 
 | `from django_logic.background import failure_matches` | Match the original exception type during ordinary failure handling or recovery. |
 | `from django_logic.background import sync_execution` | Run background work inline within one block. |
 | `from django_logic.background import AlreadyInProgress` | Handle a refused duplicate submission. |
+| `from django_logic.background import in_flight` | Ask if an unfinished job of a record and process is still retried. The answer can change at once, so the engine checks again. |
 | `from django_logic.exceptions import TransitionNotAllowed, TransitionTemporarilyUnavailable, RefusalReason` | Handle unavailable actions. |
 | `from django_logic.commands import StrictPermissions, NoUserPermissions, refusal_message` | Require a person, require automation, or explain a failed business check. |
 | `from django_logic.testing import ProcessScenario` | Test a business process inline. |
@@ -176,6 +177,19 @@ The failure callbacks and `record_failure` then receive a private `_RecordedFail
 It carries the saved error text and the saved class names of the last failure. It has no traceback.
 Use `failure_matches(exception, ErrorType)` to test for the original class. Do not test with `isinstance`.
 
+## Inline execution
+
+`sync_execution()` runs the background work of one block in the caller's process.
+Business code and tests can use it when the caller needs the result before it continues.
+
+- The block starts no retry loop. When the work fails, the job stays unfinished, and a worker that serves its queue runs it again.
+- The exception of the work reaches the caller.
+- An atomic job can join the caller's transaction. An `atomic=False` job needs PostgreSQL autocommit.
+- A deferred job does not run again in the block.
+
+`BACKGROUND_EXECUTION = 'sync'` runs every background transition this way. Use it in test settings only, after `enable_sync()`.
+When every caller must receive the completed result, declare a synchronous `Transition`.
+
 ## Settings
 
 Set these keys inside `DJANGO_LOGIC`. Omitted keys use their defaults.
@@ -210,5 +224,15 @@ Run `python manage.py check --tag django_logic` after configuring the applicatio
 | `[superseded]` | The record's state changed, so the saved action no longer applies. |
 | `[timeout]` | The job exceeded its declared attempt timeout. |
 | `[crashed]` | The job process stopped before it recorded a result. Inspect the worker log for its exit or signal. |
+
+These `TransitionMessage` fields say how a job ended:
+
+| Field | Meaning |
+| --- | --- |
+| `completion_kind` | `succeeded`, `failed` or `superseded`. It is empty while the job is unfinished. |
+| `failure_pending` | True while a failed job waits for its `record_failure` function. The job is unfinished until the function saves its record. |
+| `failure_side_effect_error` | An error after the business failure: a refused `failed_state`, a failed failure record with its attempt number, or a stopped job process. |
+| `failure_types` | The class name of the last failure of a failed job, then the names of its base classes. |
+| `last_error_message` | The text of the last error. For a superseded job it starts with `[superseded]`. |
 
 See [running workers](workers.md) for commands, monitoring and connection budgets.

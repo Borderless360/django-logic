@@ -11,7 +11,7 @@ These tests prove two things under real thread concurrency:
   partial unique constraint), so concurrent attempts on one instance never
   leave two uncompleted rows.
 
-Run under ``tests.settings_stability`` (PostgreSQL and Redis); skipped on
+Run under ``tests.settings_stability`` (PostgreSQL); skipped on
 SQLite.
 """
 from django_logic.background.exceptions import AlreadyInProgress
