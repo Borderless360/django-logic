@@ -6,6 +6,8 @@ Two standard Python loggers are exposed:
 - ``django-logic.transition`` — transition and worker events. Transition calls include ``tr_id`` when available.
   Other records identify a job or model instance instead; not every record has a trace ID.
 
+A transition that ends without a failure writes one INFO line. Its steps are DEBUG lines.
+
 Configure both via ``LOGGING`` in Django settings.
 """
 import logging
@@ -21,6 +23,7 @@ _running_job_attempt = ContextVar('running_job_attempt', default=False)
 
 class TransitionEventType(Enum):
     START = 'Start'
+    QUEUED = 'Queued'
     COMPLETE = 'Complete'
     FAIL = 'Fail'
     SIDE_EFFECT = 'SideEffect'

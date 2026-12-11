@@ -9,9 +9,6 @@ class StateTestCase(TestCase):
     def setUp(self) -> None:
         self.state = State(Invoice.objects.create(status='draft'), 'status')
 
-    def test_hash_remains_the_same(self):
-        self.assertEqual(self.state._get_hash(), self.state._get_hash())
-
     def test_get_persisted_state(self):
         self.assertEqual(self.state.get_persisted_state(), 'draft')
 

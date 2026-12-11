@@ -7,10 +7,13 @@ handlers through Django `LOGGING`, as you would for any library.
 
 - **`django-logic`** — general library activity (the worker loop, the
   maintenance). Available in code as `from django_logic.logger import logger`.
-- **`django-logic.transition`** — the per-transition lifecycle event log.
+- **`django-logic.transition`** — the transition and job lines.
   Available as `from django_logic.logger import transition_logger`.
 
 ### Configure them
+
+`django-logic.transition` is a child of `django-logic`. Its records also reach the handlers of the parent.
+Attach a handler to the parent only. A handler on both loggers writes each transition line twice.
 
 ```python
 LOGGING = {
@@ -19,10 +22,39 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "loggers": {
         "django-logic": {"handlers": ["console"], "level": "INFO"},
-        "django-logic.transition": {"handlers": ["console"], "level": "INFO"},
     },
 }
 ```
+
+To send the transition lines to a different handler, configure the child and set `"propagate": False` on it.
+
+## One line for each transition
+
+A transition that ends without a failure writes one INFO line on `django-logic.transition`:
+
+```text
+tr_id Complete action_name instance_key from 'draft' to 'approved' in 12 ms
+```
+
+The two states are the values of the state field before and after the transition.
+A transition without a target shows the same state twice.
+The library writes the line when the database commits the change. A change that rolls back writes no line.
+
+A background transition writes one line when it saves the job, and one when a worker completes the job:
+
+```text
+tr_id Queued action_name instance_key from 'approved' to 'fulfilling' in 3 ms as TransitionMessage#981 on queue 'critical'
+tr_id Complete action_name instance_key from 'fulfilling' to 'fulfilled' in 412 ms as TransitionMessage#981
+```
+
+The duration in the worker's line is the `duration_ms` of the job. It measures the last attempt.
+
+A transition that fails writes its failure line and no `Complete` line.
+A job that fails for the last time also writes the final failure record described below.
+A superseded job writes one WARNING.
+
+The steps of a transition are DEBUG lines: `Start`, `Lock`, `Unlock`, `Set State`, and one line for each side effect and callback.
+Set the level of `django-logic.transition` to DEBUG to read them.
 
 ## Report a job after its last failure
 
@@ -37,14 +69,14 @@ Delivery is best effort if the process stops or the reporting service is unavail
 Earlier diagnostic lines that describe a background attempt's error carry `job_failure == 'attempt'`.
 An application that alerts only on final failures can keep those diagnostics in its own logs.
 
-## Logging transition kwargs (and redacting PII)
+## Arguments and users in log records
 
-The `Start` lifecycle line attaches the transition's kwargs to the log
-record's `extra` (`extra={'kwargs': ...}`), and the callback-failure log
-does too. Those kwargs can include a `user` object and arbitrary business
-data (amounts, emails, tokens), so scrub them in your
-logging configuration (a `logging.Filter` on the `django-logic.transition`
-logger) if the deployment is privacy-sensitive.
+Log records carry no argument values. The `Start` line and the line for a failed callback attach `argument_names`.
+It is the sorted list of the argument names of the call.
+The line for an action that is not available gives the primary key of the user, as its exception text does.
+
+A failure line prints the text of its exception, and that text can contain business data.
+Remove it with a `logging.Filter` on the `django-logic` logger when the deployment needs that.
 
 ## Send buffered reports before a job process exits
 
@@ -100,7 +132,7 @@ a job process and does not call this function.
 
 ## Transition identity and locks
 
-A synchronous transition starts with this literal field order:
+The DEBUG line `Start` of a synchronous transition has this literal field order:
 
 ```text
 tr_id Start ProcessName action_name instance_key root_id parent_id
@@ -108,7 +140,6 @@ tr_id Start ProcessName action_name instance_key root_id parent_id
 
 Applications may use these fields to group activity by transition or record.
 A background submission appends its queue information after these fields.
-`state_hash` is also attached to the log record.
 
 When another PostgreSQL transaction holds the record for longer than two
 seconds, `django-logic.transition` logs a warning naming the record.
@@ -116,6 +147,6 @@ The caller receives `TransitionTemporarilyUnavailable` with reason
 `locked` and can retry. Repeated warnings for the same record are a reason
 to inspect the database transaction holding its row lock.
 
-`lock=False` logs `Lock skipped instance_key — lock=False` and releases no lock.
+`lock=False` writes the DEBUG line `Lock skipped instance_key — lock=False` and releases no lock.
 Background completion and failure logs describe saved job outcomes.
 Callback errors are best effort and do not change those outcomes.

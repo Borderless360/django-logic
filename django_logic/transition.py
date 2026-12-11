@@ -28,6 +28,7 @@ worker runs the side-effects and writes the final state). Definitions
 live in ``django_logic.background.transitions`` (enqueue) and
 ``django_logic.background.runner`` (execute).
 """
+import time
 from functools import partial
 from contextlib import contextmanager
 from uuid import UUID
@@ -36,6 +37,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import DEFAULT_DB_ALIAS, transaction
 
 from django_logic.commands import (
+    _after_commit,
     guard_failure,
     Callbacks,
     Conditions,
@@ -80,6 +82,22 @@ def _refuse_engine_param_kwargs(action_name: str, kwargs: dict) -> None:
             f"Rename the value, or nest it — e.g. "
             f"{action_name}(payload={{'exception': …}})."
         )
+
+
+def _run_after_call(call, function):
+    """Run now, or after the process call releases the record."""
+    if call is None:
+        function()
+    else:
+        call['after'].append(function)
+
+
+def _report_end(call, using, message, *values):
+    """Write the one INFO line of a transition when its changes commit."""
+    def report():
+        transition_logger.info(message, *values)
+
+    _run_after_call(call, partial(_after_commit, using, report, robust=True))
 
 
 class Transition:
@@ -166,13 +184,13 @@ class Transition:
         if call is not None:
             # A subclass can call another transition directly. Only this invocation owns the dispatch lock.
             with state.executing_action():
-                transition_logger.info(f'{tr_id} {TransitionEventType.LOCK.value} {state.instance_key}')
+                transition_logger.debug('%s %s %s', tr_id, TransitionEventType.LOCK.value, state.instance_key)
                 call['entered'] = True
                 try:
                     yield
                 finally:
                     call.pop('entered', None)
-                    transition_logger.info(f'{tr_id} {TransitionEventType.UNLOCK.value} {state.instance_key}')
+                    transition_logger.debug('%s %s %s', tr_id, TransitionEventType.UNLOCK.value, state.instance_key)
             return
         if not self.lock:
             with transaction.atomic(using=state.instance._state.db):
@@ -192,17 +210,22 @@ class Transition:
         call = self._current_call(state)
         run_callbacks = True
         error = None
+        source = state.get_state()
+        started = time.monotonic()
         with self._execution_scope(state, kwargs.get('user'), call, kwargs.get('tr_id')):
-            transition_logger.info(
-                f'{kwargs.get("tr_id")} {TransitionEventType.START.value} '
-                f'{kwargs.get("process_class", "").split(".")[-1]} {self.action_name} {state.instance_key} '
-                f'{kwargs.get("root_id")} {kwargs.get("parent_id")}',
-                extra={'kwargs': dict(kwargs), 'state_hash': state._get_hash()},
+            transition_logger.debug(
+                '%s %s %s %s %s %s %s', kwargs.get('tr_id'), TransitionEventType.START.value,
+                kwargs.get('process_class', '').split('.')[-1], self.action_name, state.instance_key,
+                kwargs.get('root_id'), kwargs.get('parent_id'),
+                extra={'argument_names': sorted(kwargs)},
             )
             if self.lock:
                 self._ensure_no_background_in_flight(state)
             else:
-                transition_logger.info(f'{kwargs.get("tr_id")} {TransitionEventType.LOCK.value} skipped {state.instance_key} — lock=False')
+                transition_logger.debug(
+                    '%s %s skipped %s — lock=False', kwargs.get('tr_id'), TransitionEventType.LOCK.value,
+                    state.instance_key,
+                )
             self._init_transition_context(kwargs)
             try:
                 self.side_effects.execute(state, **kwargs)
@@ -214,15 +237,17 @@ class Transition:
                     run_callbacks = self.fail_transition(state, error, **kwargs) is not False
                 if call is not None:
                     call['failure'] = exception
+        if error is None:
+            _report_end(
+                call, using, '%s %s %s %s from %r to %r in %d ms',
+                kwargs.get('tr_id'), TransitionEventType.COMPLETE.value, self.action_name, state.instance_key,
+                source, state.get_state(), (time.monotonic() - started) * 1000,
+            )
         callbacks = self.callbacks if error is None else self.failure_callbacks
         if run_callbacks and callbacks.commands:
             if error is not None:
                 kwargs['exception'] = error
-            register = partial(callbacks.after_commit, state, using, kwargs)
-            if call is not None:
-                call['after'].append(register)
-            else:
-                register()
+            _run_after_call(call, partial(callbacks.after_commit, state, using, kwargs))
         if error is not None:
             raise error
         return kwargs.get('tr_id')
@@ -240,10 +265,7 @@ class Transition:
             job = _active_job.get()
             if job is not None:
                 job.remember_result(state)
-            transition_logger.info(
-                f'{kwargs.get("tr_id")} {TransitionEventType.SET_STATE.value} '
-                f'{self.target}'
-            )
+            transition_logger.debug('%s %s %s', kwargs.get('tr_id'), TransitionEventType.SET_STATE.value, self.target)
 
     def fail_transition(self, state: State, exception: Exception, **kwargs):
         if self.failed_state:

@@ -4,6 +4,8 @@ from django.db.migrations.operations.models import AddIndex
 
 class AddIndexConcurrentlyOnPostgreSQL(AddIndex):
     atomic = False
+    # The migrations of the job table apply in the forward direction only.
+    reversible = False
 
     def _database_operation(self, schema_editor):
         operation_class = AddIndex
@@ -15,10 +17,5 @@ class AddIndexConcurrentlyOnPostgreSQL(AddIndex):
 
     def database_forwards(self, app_label, schema_editor, from_state, to_state):
         self._database_operation(schema_editor).database_forwards(
-            app_label, schema_editor, from_state, to_state,
-        )
-
-    def database_backwards(self, app_label, schema_editor, from_state, to_state):
-        self._database_operation(schema_editor).database_backwards(
             app_label, schema_editor, from_state, to_state,
         )

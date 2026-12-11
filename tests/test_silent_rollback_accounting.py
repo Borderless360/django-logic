@@ -222,7 +222,7 @@ class TerminalFailedStateWriteDiscardedTests(_Base):
         self.addCleanup(FSE_SAW.clear)
         invoice = Invoice.objects.create(status='draft')
 
-        with self.assertLogs('django-logic.transition', level='INFO') as logs:
+        with self.assertLogs('django-logic.transition', level='DEBUG') as logs:
             with self.assertRaises(ValueError):
                 invoice.terminal_write_discard_proc.sync_out()
 
@@ -277,7 +277,7 @@ class _SyncDiscardBase(_Base):
     def assert_discarded_write_reported(self, drive):
         invoice = Invoice.objects.create(status='draft')
 
-        with self.assertLogs('django-logic.transition', level='INFO') as logs:
+        with self.assertLogs('django-logic.transition', level='DEBUG') as logs:
             with self.assertRaises(ValueError):
                 drive(invoice)
 
@@ -330,7 +330,7 @@ class SyncTransitionWriteCorrectlyNestedTests(_Base):
     def test_the_write_lands_and_set_state_is_logged(self):
         invoice = Invoice.objects.create(status='draft')
 
-        with self.assertLogs('django-logic.transition', level='INFO') as logs:
+        with self.assertLogs('django-logic.transition', level='DEBUG') as logs:
             with self.assertRaises(ValueError):
                 invoice.sync_fail_discard_proc.go()
 
@@ -359,7 +359,7 @@ class TerminalWriteCorrectlyNestedTests(_Base):
     def test_the_write_lands_and_nothing_is_recorded(self):
         invoice = Invoice.objects.create(status='draft')
 
-        with self.assertLogs('django-logic.transition', level='INFO') as logs:
+        with self.assertLogs('django-logic.transition', level='DEBUG') as logs:
             with self.assertRaises(ValueError):
                 invoice.terminal_write_discard_proc.sync_out()
 

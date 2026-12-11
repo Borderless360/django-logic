@@ -19,6 +19,7 @@ shared between both modes.
 """
 from __future__ import annotations
 
+import time
 from uuid import UUID
 from functools import partial
 
@@ -41,7 +42,7 @@ from django_logic.logger import (
     TransitionEventType,
 )
 from django_logic.state import State
-from django_logic.transition import Transition, _refuse_engine_param_kwargs
+from django_logic.transition import Transition, _refuse_engine_param_kwargs, _report_end, _run_after_call
 
 
 class BackgroundTransition(Transition):
@@ -211,18 +212,17 @@ class BackgroundTransition(Transition):
                     and (self._current_call(state) or {}).get('caller_in_transaction', True)
                 ),
             )
-        process_class = kwargs.get('process_class', '')
-        process_class_name = process_class.split('.')[-1] if process_class else ''
         queue_name = self.get_queue_name()
-        transition_logger.info(
-            f'{kwargs.get("tr_id")} {TransitionEventType.START.value} '
-            f'{process_class_name} {self.action_name} {state.instance_key} '
-            f'{kwargs.get("root_id")} {kwargs.get("parent_id")} '
-            f'[background queue={queue_name}]',
-            extra={'kwargs': dict(kwargs), 'state_hash': state._get_hash()},
+        transition_logger.debug(
+            '%s %s %s %s %s %s %s [background queue=%s]', kwargs.get('tr_id'), TransitionEventType.START.value,
+            kwargs['process_class'].split('.')[-1], self.action_name, state.instance_key,
+            kwargs.get('root_id'), kwargs.get('parent_id'), queue_name,
+            extra={'argument_names': sorted(kwargs)},
         )
 
         call = self._current_call(state)
+        source = state.get_state()
+        started = time.monotonic()
         with self._execution_scope(state, kwargs.get('user'), call, kwargs.get('tr_id')):
             try:
                 transition_message = self._enqueue_atomic(state, kwargs, queue_name)
@@ -235,15 +235,18 @@ class BackgroundTransition(Transition):
                     )
                 raise
 
+        _report_end(
+            call, state.instance._state.db or DEFAULT_DB_ALIAS,
+            '%s %s %s %s from %r to %r in %d ms as TransitionMessage#%s on queue %r',
+            kwargs.get('tr_id'), TransitionEventType.QUEUED.value, self.action_name, state.instance_key,
+            source, state.get_state(), (time.monotonic() - started) * 1000, transition_message.pk, queue_name,
+        )
         if conf.sync_mode():
             # Inline, bypassing transaction.on_commit, so Django's
             # TestCase (whose wrapping transaction never commits) still
             # executes the worker path. Exceptions propagate to the caller.
             from django_logic.background.runner import run_background_transition
-            if call is None:
-                run_background_transition(transition_message.pk)
-            else:
-                call['after'].append(partial(run_background_transition, transition_message.pk))
+            _run_after_call(call, partial(run_background_transition, transition_message.pk))
         else:
             # The committed row is what the workers run; the notification
             # only says "ask the database now", so a lost one costs one
@@ -309,14 +312,8 @@ class BackgroundTransition(Transition):
             if self.in_progress_state:
                 # Model constraint errors must not appear as duplicate jobs.
                 state.set_state(self.in_progress_state, using=state_using)
-                transition_logger.info(
-                    f'{kwargs.get("tr_id")} '
-                    f'{TransitionEventType.SET_STATE.value} '
-                    f'{self.in_progress_state}'
+                transition_logger.debug(
+                    '%s %s %s', kwargs.get('tr_id'), TransitionEventType.SET_STATE.value, self.in_progress_state,
                 )
 
-        transition_logger.info(
-            f'{kwargs.get("tr_id")} TransitionMessage#{transition_message.pk} '
-            f'created (queue={queue_name})'
-        )
         return transition_message

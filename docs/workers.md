@@ -138,6 +138,29 @@ nothing has run from that queue for that long. Give that queue its own
 worker or more slots. The ERROR only fires while some worker is alive to
 run it, which is why the process alert comes first.
 
+## Warning and error lines
+
+The worker and maintenance lines use the `django-logic` logger. The job lines use `django-logic.transition`.
+
+| Line | Meaning | What to do |
+| --- | --- | --- |
+| ERROR `detect_stuck_transitions: TransitionMessage#… has waited … and no worker has picked up a row from that queue` | No worker starts jobs from this queue. | Start a worker for the queue, or give the queue more slots. |
+| WARNING `detect_stuck_transitions: queue … is behind` | A worker serves the queue, but jobs wait longer than the retry window. | Add slots or workers if the line repeats. |
+| ERROR `pull: could not start an attempt` or `pull: could not start maintenance` | The worker could not use the database to select or start work. | Check that the database is available. Check the connection limit. |
+| WARNING `pull: the attempt for TransitionMessage#… ran past its declared timeout` | The worker stopped a job that ran longer than `timeout=`. The job counts one error. | Check the provider, or raise the timeout in the declaration. |
+| WARNING `pull: the job process for TransitionMessage#… was killed by signal …` or `… stopped with exit code …` | A job process stopped before it saved a result. The job counts one error. | Read the worker log for that time. A kill by the platform often means too little memory. |
+| WARNING `pull: recording the result for TransitionMessage#… has waited … for a database lock` | Another transaction holds the job row. | Find the transaction that holds the lock in PostgreSQL. |
+| ERROR `pull: could not record the result for TransitionMessage#…` | A database error stopped the worker when it saved a failure. The worker keeps the failure and tries again. | Check that the database is available. |
+| WARNING `pull: maintenance exceeded its 60s limit` or `pull: maintenance stopped with exit code …` | A maintenance pass did not finish. The next pass repeats its work. | If the line repeats, look for a blocked deletion or a slow callback. |
+| ERROR `tr_id Fail action=… instance=… job=…` | One attempt of a job failed. The record field `job_failure` is `attempt`. | Nothing for one line. The job retries up to the error limit. |
+| WARNING `Maintenance completed TransitionMessage#… as failed` | Maintenance completed a failed job, because no job process did. The line gives the reason and the last error. | Read the last error. Find why the job process stopped. |
+| ERROR `Background job … could not record its required business failure` | The `record_failure` function raised for the first time. The job stays uncompleted. | Correct the function or the business record. Maintenance tries again. |
+| WARNING `Background job … still cannot record its required business failure` | A later attempt of the same failure record raised. The line gives the attempt number and the time of the first failure. | The same as for the first failure. |
+| WARNING `… [superseded] worker state guard: expected …, found …` | The business state changed while the job waited. The job ran no more work, and the new state stays. | Nothing, when the change was intended. |
+| ERROR `TransitionMessage#… cannot be restored` | The saved model, record, process, action or user no longer exists. The job is completed as failed. | Read the saved error before you submit the work again. |
+| ERROR `… could not write failed_state …` | The database refused the failed state. | Correct the cause. Then call the action again from the current state. |
+| WARNING `…: another transaction held the record for more than 2 seconds` | A transition was refused, because another transaction held the business row. | If the line repeats for one record, find the transaction that holds the row. |
+
 ## Provider receipts that must survive a failed attempt
 
 `BackgroundTransition(atomic=False)` keeps the same job-row lock on a separate
@@ -198,6 +221,7 @@ Optional callbacks for completed jobs are not retried.
   For `record_failure`, it saves the required business outcome with failed-job completion.
   A failed recording remains pending for maintenance; ordinary workers do not repeat its provider work.
   Otherwise, it records why the business state was left unchanged.
+  It writes one WARNING for each job that it completes. A job process that completes its own failure writes no such line.
   It also reports queues without progress, as described under monitoring.
 - `cleanup_completed_transitions` deletes completed jobs older than `TRANSITION_MESSAGE_CLEANUP_DAYS`.
   It keeps the newest failed job per record and process so the failure remains available for investigation.

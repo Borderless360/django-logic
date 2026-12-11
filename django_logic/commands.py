@@ -108,9 +108,7 @@ def write_failed_state(state, failed_state, *, prefix, consequence, using=None):
             exc_info=True,
         )
         return write_error
-    transition_logger.info(
-        f'{prefix} {TransitionEventType.SET_STATE.value} {failed_state}'
-    )
+    transition_logger.debug('%s %s %s', prefix, TransitionEventType.SET_STATE.value, failed_state)
     return None
 
 
@@ -132,6 +130,23 @@ def _log_hook_error(message: str, error: BaseException, **log_kwargs) -> None:
     # An error tracker groups and filters the line by the exception it carries.
     log_kwargs.setdefault('exc_info', error)
     transition_logger.log(level, message, **log_kwargs)
+
+
+def _command_name(command):
+    """Name a hook for a log line without calling its ``repr``."""
+    return getattr(command, '__name__', None) or type(command).__name__
+
+
+def _after_commit(using, function, *, robust=False):
+    """Run ``function`` when the outermost transaction commits."""
+    from django_logic.conf import sync_enabled
+
+    blocks = transaction.get_connection(using).atomic_blocks
+    if sync_enabled() and blocks and all(getattr(block, '_from_testcase', False) for block in blocks):
+        # Django TestCase never commits its wrapper. An application atomic block still controls delivery.
+        function()
+    else:
+        transaction.on_commit(function, using=using, robust=robust)
 
 
 def reload_after_rollback(state, *, prefix):
@@ -231,11 +246,9 @@ class SideEffects(BaseCommand):
         def run_commands():
             nonlocal command_name
             for command in self.commands:
-                command_name = type(command).__name__
-                command_name = getattr(command, '__name__', None) or command_name
-                transition_logger.info(
-                    f'{kwargs.get("tr_id")} {TransitionEventType.SIDE_EFFECT.value} '
-                    f'{command_name}'
+                command_name = _command_name(command)
+                transition_logger.debug(
+                    '%s %s %s', kwargs.get('tr_id'), TransitionEventType.SIDE_EFFECT.value, command_name,
                 )
                 command(state.instance, **kwargs)
 
@@ -246,9 +259,7 @@ class SideEffects(BaseCommand):
             self._transition.complete_transition(state, **kwargs)
 
         try:
-            transition_logger.info(
-                f'{kwargs.get("tr_id")} SideEffects {len(self.commands)}'
-            )
+            transition_logger.debug('%s SideEffects %s', kwargs.get('tr_id'), len(self.commands))
             using = state.instance._state.db or DEFAULT_DB_ALIAS
             _run_in_savepoint(using, run_required_changes)
         except Exception as error:
@@ -276,7 +287,6 @@ class Callbacks(BaseCommand):
     """
 
     def after_commit(self, state, using, kwargs):
-        from django_logic.conf import sync_enabled
         from django_logic.process import _transition_context
 
         def run():
@@ -286,17 +296,10 @@ class Callbacks(BaseCommand):
             finally:
                 _transition_context.reset(token)
 
-        blocks = transaction.get_connection(using).atomic_blocks
-        if sync_enabled() and blocks and all(getattr(block, '_from_testcase', False) for block in blocks):
-            # Django TestCase never commits its wrapper. An application atomic block still controls delivery.
-            run()
-        else:
-            transaction.on_commit(run, using=using)
+        _after_commit(using, run)
 
     def execute(self, state: State, **kwargs):
-        transition_logger.info(
-            f'{kwargs.get("tr_id")} Callbacks {len(self.commands)}'
-        )
+        transition_logger.debug('%s Callbacks %s', kwargs.get('tr_id'), len(self.commands))
         using, in_transaction = _in_open_transaction(state.instance)
         for command in self.commands:
             # object.__repr__ cannot raise for any object (it is just the type
@@ -308,9 +311,8 @@ class Callbacks(BaseCommand):
             command_name = object.__repr__(command)
             try:
                 command_name = getattr(command, '__name__', None) or command_name
-                transition_logger.info(
-                    f'{kwargs.get("tr_id")} {TransitionEventType.CALLBACK.value} '
-                    f'{command_name}'
+                transition_logger.debug(
+                    '%s %s %s', kwargs.get('tr_id'), TransitionEventType.CALLBACK.value, command_name,
                 )
                 if in_transaction:
                     _run_keeping_writes(
@@ -323,5 +325,5 @@ class Callbacks(BaseCommand):
                     f'{command_name}: {error}',
                     error,
                     exc_info=True,
-                    extra={'kwargs': dict(kwargs)},
+                    extra={'argument_names': sorted(kwargs)},
                 )

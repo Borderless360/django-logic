@@ -183,15 +183,12 @@ class Process:
 
     def _call_transition(self, action_name, transition, owning_process, kwargs, call=None):
         tr_id = uuid.uuid4()
-        target_note = (
-            f"to {transition.target}" if transition.target is not None
-            else "(no state write, no lock)" if not transition.lock
-            else "(no state write)"
-        )
-        transition_logger.info(
-            f"{tr_id} {self.state.instance_key}, process {self.process_name} "
-            f"executes '{action_name}' transition from {self.state.get_state()} "
-            f"{target_note}  "
+        transition_logger.debug(
+            "%s %s, process %s executes '%s' transition from %s %s",
+            tr_id, self.state.instance_key, self.process_name, action_name, self.state.get_state(),
+            f'to {transition.target}' if transition.target is not None
+            else '(no state write, no lock)' if not transition.lock
+            else '(no state write)',
         )
         kwargs['root_id'] = kwargs.get('root_id', tr_id)
         kwargs['parent_id'] = kwargs.get('tr_id', tr_id)
@@ -325,10 +322,10 @@ class Process:
         message = (
             f"Process class {self.__class__} for object "
             f"{self.state.instance.pk} has no transition "
-            f"with action name {action_name}, user {user}. "
+            f"with action name {action_name}, user {getattr(user, 'pk', None)}. "
             f"The instance is in state {current_state!r}."
         )
-        transition_logger.info(message)
+        transition_logger.debug(message)
         if refusal is None:
             raise AttributeError(action_name)
         error = TransitionNotAllowed(message, reason=refusal.reason)

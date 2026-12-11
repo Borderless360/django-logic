@@ -13,7 +13,6 @@ from django.test import TestCase, override_settings
 
 from django_logic.background.models import TransitionMessage
 from django_logic.background.runner import finalize_stuck_attempt, run_background_transition
-from django_logic.background.serializers import KwargsSerializationError
 from tests.background import models as bg_models
 from tests.background.models import Widget
 from tests import dl_settings
@@ -103,10 +102,10 @@ class KwargsRoundTripTests(TestCase):
         self.assertEqual(seen['when'], _WHEN.isoformat())
         self.assertEqual(seen['some_uuid'], str(_UUID))
 
-    def test_malformed_tagged_row_fails_without_running_business_functions(self):
+    def test_a_saved_dictionary_reaches_the_function_unchanged_whatever_its_keys(self):
         self.widget.status = 'fulfilling'
         self.widget.save(update_fields=['status'])
-        bad = {'__dl_type__': 'datetime', 'value': 'not-a-datetime'}
+        saved = {'__dl_type__': 'datetime', 'value': 'not-a-datetime'}
         transition_message = TransitionMessage.objects.create(
             app_label='bg_tests',
             model_name='widget',
@@ -116,17 +115,12 @@ class KwargsRoundTripTests(TestCase):
             owning_process_class='tests.background.models.WidgetProcess',
             transition_name='fulfil',
             queue_name='django_logic.critical',
-            kwargs={'process_class': 'tests.background.models.WidgetProcess', 'when': bad},
+            kwargs={'process_class': 'tests.background.models.WidgetProcess', 'when': saved},
         )
-        for expected_errors in range(1, 4):
-            with self.assertRaisesMessage(KwargsSerializationError, "legacy typed job argument"):
-                run_background_transition(transition_message.pk)
-            transition_message.refresh_from_db()
-            self.assertEqual(transition_message.errors_count, expected_errors)
-            self.assertEqual(transition_message.is_completed, expected_errors == 3)
-            self.assertEqual(bg_models.LAST_KWARGS, {})
+        run_background_transition(transition_message.pk)
+        self.assertEqual(bg_models.LAST_KWARGS['when'], saved)
         self.widget.refresh_from_db()
-        self.assertEqual(self.widget.status, 'fulfilment_failed')
+        self.assertEqual(self.widget.status, 'fulfilled')
 
     def test_undecodable_kwargs_row_counts_errors_and_routes_failed_state(self):
         # A decode that really raises (a user_id that cannot be a primary key)

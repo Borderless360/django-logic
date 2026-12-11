@@ -44,10 +44,6 @@ def _check_job_value(value, path, containers):
             for index, item in enumerate(value):
                 _check_job_value(item, f'{path}[{index}]', containers)
         else:
-            if '__dl_type__' in value:
-                raise KwargsSerializationError(
-                    f'{path} contains a legacy typed job argument. Finish these jobs on the previous release.'
-                )
             for key, item in value.items():
                 if not isinstance(key, str):
                     raise KwargsSerializationError(f'{path} has non-string dict keys. Use strings for JSON keys.')
@@ -93,7 +89,7 @@ def serialize_kwargs(kwargs: dict) -> dict:
 
 
 def deserialize_kwargs(raw: dict | None) -> dict:
-    """Refuse jobs saved with old type tags before invoking business code."""
+    """Check the saved arguments and restore the submitting user."""
     kwargs = dict(raw or {})
     _check_job_value(kwargs, 'kwargs', set())
     restore_user(kwargs)
