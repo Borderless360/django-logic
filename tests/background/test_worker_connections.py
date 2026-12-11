@@ -142,7 +142,7 @@ class WorkerConnectionTests(TransactionTestCase):
             try:
                 for job_id in (None, row.pk):
                     attempts = {}
-                    pull._start_attempt(job_id, attempts, pending=deque(), queues=['django_logic.critical'])
+                    pull._start_attempt(job_id, attempts)
                     try:
                         deadline = time.monotonic() + 5
                         while attempts:

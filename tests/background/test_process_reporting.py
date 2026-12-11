@@ -157,7 +157,7 @@ class ProcessReportingTests(TransactionTestCase):
                 patch.object(TransitionMessage.objects, 'filter') as rows:
             rows.return_value.db = 'default'
             rows.return_value.values_list.return_value.first.return_value = timeout
-            pull._start_attempt(pk, self.attempts, pending=self.pending)
+            pull._start_attempt(pk, self.attempts)
         pid = next(reversed(self.attempts))
         return pid, self.attempts[pid]
 
@@ -446,7 +446,7 @@ class RecordedFailureReportingTests(TransactionTestCase):
             attempts = {}
             pending = deque()
             with patch.object(reporting, 'FINISH_SECONDS', 1.25):
-                pull._start_attempt(row.pk, attempts, pending=pending)
+                pull._start_attempt(row.pk, attempts)
                 deadline = time.monotonic() + 5
                 try:
                     while attempts or pending:

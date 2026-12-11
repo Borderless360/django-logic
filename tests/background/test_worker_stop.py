@@ -161,7 +161,7 @@ class WorkerStopTests(TransactionTestCase):
     def test_safety_net_pass_that_still_runs_does_not_hold_the_stop(self):
         started = self.directory / 'pass'
 
-        def blocked_pass(queues=(), **options):
+        def blocked_pass(**options):
             started.touch()
             time.sleep(60)
 

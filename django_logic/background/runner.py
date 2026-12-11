@@ -631,7 +631,7 @@ def _run_atomic_state(transition_message, transition, state, instance, kwargs, d
         source = state.get_state()
 
         def execute_and_complete():
-            _execute_attempt(instance, transition, state, kwargs)
+            _execute_attempt(instance, transition, kwargs)
             with state.protected():
                 return _complete_after_side_effects(transition_message, transition, state, kwargs, source)
         try:
@@ -773,7 +773,7 @@ def _complete_after_side_effects(transition_message, transition, state, kwargs, 
     return _handle_success(transition_message, transition, state, kwargs, source)
 
 
-def _execute_attempt(instance, transition, state, kwargs):
+def _execute_attempt(instance, transition, kwargs):
     """Isolate required work so a suppressed database error cannot appear successful."""
     def run_commands():
         for command in transition.side_effects.commands:
