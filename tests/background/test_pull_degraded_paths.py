@@ -133,3 +133,18 @@ class UntrackedProcessTests(SimpleTestCase):
                         real_waitpid(pid, 0)
                 except (ProcessLookupError, ChildProcessError):
                     pass
+
+
+class AttemptHandoffSignatureTests(SimpleTestCase):
+    """The worker passes only the values that a job or maintenance process reads."""
+
+    def test_no_unused_argument_remains(self):
+        import inspect
+
+        from django_logic.background import runner
+
+        self.assertEqual(list(inspect.signature(pull._start_attempt).parameters), ['pk', 'attempts', 'hourly'])
+        self.assertEqual(list(inspect.signature(pull._run_safety_nets).parameters), ['hourly'])
+        self.assertEqual(
+            list(inspect.signature(runner._execute_attempt).parameters), ['instance', 'transition', 'kwargs'],
+        )

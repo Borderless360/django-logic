@@ -9,7 +9,6 @@ raise site and the ``instance_key`` on the lifecycle lines make a frozen
 instance findable with a per-instance log filter.
 """
 from tests import unbind_model_process
-from django.core.cache import cache
 from django.test import TestCase, override_settings
 
 from django_logic import Process, ProcessManager, Transition
@@ -54,8 +53,6 @@ class LifecycleLinesCarryInstanceKeyTests(TestCase):
             Invoice, LockLoggingProcess, state_field='status')
         self.addCleanup(
             unbind_model_process, Invoice, LockLoggingProcess)
-        cache.clear()
-        self.addCleanup(cache.clear)
 
     def test_sync_lock_and_unlock_name_the_instance(self):
         inv = Invoice.objects.create(status='draft')

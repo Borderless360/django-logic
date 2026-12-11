@@ -8,7 +8,6 @@ side-effect runs, and no ``TransitionMessage`` row is left behind.
 A transition with no target follows the same rules: it takes the lock up
 front, so a foreign holder refuses it before any side-effect runs.
 """
-from django.core.cache import cache
 from django.test import TestCase
 
 from django_logic import Process
@@ -42,12 +41,8 @@ class TransitionLockRevalidationTests(TestCase):
 
     def setUp(self):
         SIDE_EFFECT_CALLS.clear()
-        cache.clear()
         self.invoice = Invoice.objects.create(status='draft')
         self.state = State(self.invoice, 'status', 'process')
-
-    def tearDown(self):
-        cache.clear()
 
     def test_sync_transition_rejects_stale_in_memory_state(self):
         # Another writer moves the row to 'void'. The in-memory instance still
@@ -102,17 +97,12 @@ class NoTargetTransitionLockTests(TestCase):
     """A transition with no target holds the lock like any other."""
 
     def setUp(self):
-        cache.clear()
         self.invoice = Invoice.objects.create(status='draft')
         self.state = State(self.invoice, 'status', 'process')
         self.action = Transition(
             'a', sources=['draft'], failed_state='failed',
             side_effects=[raise_boom],
         )
-
-    def tearDown(self):
-        cache.clear()
-
 
     def test_failed_state_written_when_unlocked(self):
         # Control: with no lock held the failed_state write proceeds, and the

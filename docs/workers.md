@@ -62,15 +62,12 @@ Inspect the PostgreSQL lock holder so the worker can record the failure before a
 
 ## Sizing a deployment
 
-Two numbers decide the shape: memory and database connections.
+Memory and database connections set the size of a deployment.
 
-**Memory.** Every worker process carries the full Django image, and
-every running attempt adds its own peak on top. Demand is spiky — most
-attempts need little and a few need a lot — so N one-slot workers each
-have to be sized for their heaviest attempt, while one worker with N
-slots absorbs the same peak out of one shared pool. Prefer fewer, larger
-workers with `--concurrency`. Keep separate workers where the queues
-need SLA isolation, not to buy parallelism.
+**Memory.** Each worker process loads the full Django application, and each running job adds its own peak memory.
+Most jobs need little memory, and a few need much.
+Several workers with one slot each must all have room for the largest job. One worker with several slots needs that room once.
+Prefer fewer workers with a higher `--concurrency`. Use separate workers when queues need separate capacity.
 
 **Connections.** Each running attempt normally holds one database connection.
 An `atomic=False` attempt uses two: one locks its job, while the other saves

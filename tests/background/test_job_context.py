@@ -7,7 +7,6 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.core.cache import cache
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
@@ -136,7 +135,6 @@ class ContextAudit(Process):
 ))
 class JobContextTests(TestCase):
     def setUp(self):
-        cache.clear()
         observations.clear()
         exit_errors.clear()
         self.token = current_origin.set(None)
@@ -420,7 +418,6 @@ class ContextNonAtomicProcess(Process):
 ))
 class NonAtomicJobContextTests(TransactionTestCase):
     def setUp(self):
-        cache.clear()
         observations.clear()
         self.token = current_origin.set(None)
         self.addCleanup(current_origin.reset, self.token)
@@ -454,7 +451,6 @@ class NonAtomicJobContextTests(TransactionTestCase):
 ))
 class WorkerContextCleanupTests(TransactionTestCase):
     def setUp(self):
-        cache.clear()
         for process in (ContextProcess, ContextNonAtomicProcess, ContextAudit):
             ProcessManager.bind_model_process(Widget, process, state_field='status')
             self.addCleanup(unbind_model_process, Widget, process)

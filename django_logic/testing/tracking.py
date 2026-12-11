@@ -87,19 +87,23 @@ def track(transitions, *, fail_side_effect=None, fail_with=None):
     tracker.requested_fail_side_effect = fail_side_effect
 
     saved: list[tuple] = []
-    for transition in transitions:
-        for slot, sink_attr in _HOOK_SLOTS:
-            bundle = getattr(transition, slot)
-            original = bundle._commands
-            saved.append((bundle, original))
-            inject_here = fail_side_effect if slot == 'side_effects' else None
-            bundle._commands = [
-                _make_wrapper(fn, tracker, sink_attr, inject_here, fail_with)
-                for fn in original
-            ]
-
     try:
+        for transition in transitions:
+            for slot, sink_attr in _HOOK_SLOTS:
+                bundle = getattr(transition, slot)
+                # Two processes can list one declaration. A second wrapper would record each call twice.
+                if any(bundle is wrapped for wrapped, _ in saved):
+                    continue
+                original = bundle._commands
+                inject_here = fail_side_effect if slot == 'side_effects' else None
+                wrappers = [
+                    _make_wrapper(fn, tracker, sink_attr, inject_here, fail_with)
+                    for fn in original
+                ]
+                saved.append((bundle, original))
+                bundle._commands = wrappers
         yield tracker
     finally:
+        # Also after an error during the loop above: no declaration keeps a wrapper.
         for bundle, original in saved:
             bundle._commands = original

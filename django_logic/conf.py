@@ -5,11 +5,9 @@ and one place where each default is written down.
 
 Validation runs from one boot gate: ``DjangoLogicConfig.ready`` calls
 ``validate_on_ready``, which validates every key in every mode. The
-pull-mode deployment requirements (database, cache) are the
-``pull_mode_needs_postgresql`` and ``pull_mode_needs_a_shared_cache``
-system checks instead, because they
-depend on bindings that happen after ``ready()`` runs. All of it is
-idempotent — pure reads, no state.
+pull-mode database requirement is the ``pull_mode_needs_postgresql``
+system check instead, because it depends on bindings that happen after
+``ready()`` runs. All of it is idempotent — pure reads, no state.
 """
 import math
 from contextlib import contextmanager
@@ -256,11 +254,9 @@ def validate_on_ready() -> None:
     cleanup_days()
     if mode == EXECUTION_SYNC:
         _reject_sync_without_opt_in()
-    # The pull-mode database and cache rules are system checks
-    # (pull_mode_needs_postgresql, pull_mode_needs_a_shared_cache):
-    # they apply only when a background
-    # transition is bound, and bindings happen in consumer apps'
-    # ready() hooks, after this one runs.
+    # The pull-mode database rule is a system check (pull_mode_needs_postgresql).
+    # It applies only when a background transition is bound, and bindings
+    # happen in consumer apps' ready() hooks, after this one runs.
 
 
 def _reject_sync_without_opt_in() -> None:

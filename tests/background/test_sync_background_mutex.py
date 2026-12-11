@@ -16,7 +16,6 @@ The mutex is scoped to one instance plus one process:
 """
 from datetime import timedelta
 
-from django.core.cache import cache
 from django.db import IntegrityError
 from django.test import (
     TestCase,
@@ -60,8 +59,6 @@ class SyncTransitionGatedByTransitionMessageTests(TestCase):
     """The uncompleted TransitionMessage row gates synchronous transitions."""
 
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.widget = Widget.objects.create()  # status='draft'
 
     def test_uncompleted_row_blocks_sync_transition_and_releases_lock(self):
@@ -279,8 +276,6 @@ class BackgroundEnqueueMutexTests(TransactionTestCase):
     """
 
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.widget = Widget.objects.create()  # status='draft'
 
 

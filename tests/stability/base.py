@@ -1,12 +1,10 @@
 """Base test case and helpers for the stability suite.
 
-  - StabilityTestCase: TransactionTestCase that clears the cache and fails a
-    test which leaks a lock
+  - StabilityTestCase: TransactionTestCase for tests with real commits
   - CrashSimulator: raises at a chosen point inside a side effect
   - WorkerCrashSimulated: the exception it raises
   - IdempotencyTracker: counts how many times each side effect runs
   - requires_postgres: marks a test that needs PostgreSQL
-  - requires_real_redis: marks a test that needs a shared Redis cache
   - run_concurrent: runs a function in several threads and collects the results
 """
 import threading
@@ -15,7 +13,6 @@ from django.db import connections
 from django.test import TransactionTestCase, tag
 
 
-requires_real_redis = tag('redis')
 requires_postgres = tag('postgresql')
 
 
@@ -132,8 +129,6 @@ class StabilityTestCase(TransactionTestCase):
     """
     Base test case for the stability suite.
 
-    - Subclasses TransactionTestCase, so transactions behave as in production
-    - Clears the cache between tests, so no lock leaks into the next one
-    - Fails a test that leaves a tracked lock behind
+    Subclasses TransactionTestCase, so transactions behave as in production.
     """
     databases = '__all__'

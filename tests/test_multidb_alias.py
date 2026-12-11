@@ -19,7 +19,6 @@ from tests import dl_settings, unbind_model_process
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.db.models.signals import post_save
@@ -90,8 +89,6 @@ class SyncFailedStateAliasTests(TestCase):
             Invoice, RoutedFailProcess, state_field='status')
         self.addCleanup(
             unbind_model_process, Invoice, RoutedFailProcess)
-        cache.clear()
-        self.addCleanup(cache.clear)
 
     def test_failed_state_lands_on_the_instance_alias(self):
         invoice = Invoice.objects.using('other').create(status='draft')

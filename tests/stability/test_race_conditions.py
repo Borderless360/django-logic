@@ -22,7 +22,7 @@ from django_logic.exceptions import TransitionNotAllowed
 from django_logic.state import State
 
 from tests.stability.base import (
-    StabilityTestCase, run_concurrent, requires_real_redis,
+    StabilityTestCase, run_concurrent, requires_postgres,
 )
 from tests.stability.models import (
     Order, OrderProcess,
@@ -105,11 +105,11 @@ class TestConcurrentTransitionRequests(StabilityTestCase):
         # Side-effects ran exactly once — the lock prevented any duplicate.
         self.assertEqual(order.side_effect_log, 'se1,se2,se3,')
 
-    @requires_real_redis
+    @requires_postgres
     def test_two_threads_same_transition_at_most_one_wins(self):
         self._assert_one_winner_under_forced_contention(2)
 
-    @requires_real_redis
+    @requires_postgres
     def test_ten_threads_same_transition_at_most_one_wins(self):
         """Stress test: 10 concurrent requests, exactly one wins."""
         self._assert_one_winner_under_forced_contention(10)

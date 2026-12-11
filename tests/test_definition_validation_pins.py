@@ -5,7 +5,6 @@ sources, MTI bindings, the nested tree walk), the settings checks, the
 public import surface, and the smaller call-surface pins.
 """
 from django.core.exceptions import ImproperlyConfigured
-from django.core.cache import cache
 from django.template import Context
 from django.template.engine import Engine
 from django.test import TestCase
@@ -72,7 +71,6 @@ class NestedTreeWalkTests(_BindCleanup, TestCase):
 
     def setUp(self):
         super().setUp()
-        cache.clear()
 
     def test_diamond_yields_each_transition_once_and_is_callable(self):
         """A leaf reachable by two paths yielded its transitions twice, so
@@ -146,7 +144,6 @@ class TemplateRenderTests(_BindCleanup, TestCase):
         a page, and print the transition id into the output."""
         ProcessManager.bind_model_process(
             Invoice, TemplateSafeProcess, state_field='status')
-        cache.clear()
         inv = Invoice.objects.create(status='draft')
 
         out = Engine(libraries={}).from_string(

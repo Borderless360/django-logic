@@ -3,7 +3,6 @@ from tests import unbind_model_process
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
@@ -40,8 +39,6 @@ class OperationProcess(Process):
 @override_settings(DJANGO_LOGIC=dl_settings(BACKGROUND_EXECUTION='pull'))
 class OperationContractTests(TestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         ProcessManager.bind_model_process(Widget, OperationProcess, state_field='status')
         self.addCleanup(unbind_model_process, Widget, OperationProcess)
         self.widget = Widget.objects.create()

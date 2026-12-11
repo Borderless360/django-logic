@@ -8,7 +8,6 @@ from tests import unbind_model_process
 import logging
 
 from django.core.exceptions import ImproperlyConfigured
-from django.core.cache import cache
 from django.db.models.signals import pre_save
 from django.test import TestCase, override_settings
 
@@ -65,7 +64,6 @@ class NoBusyFailureMessageTests(_BindCleanup, TestCase):
 
     def test_rejected_failure_state_reports_the_unchanged_business_state(self):
         ProcessManager.bind_model_process(Invoice, NoBusyFailureProcess, state_field='status')
-        cache.clear()
         invoice = Invoice.objects.create(status='draft')
 
         def refuse_failed_state(sender, instance, **kwargs):
@@ -123,8 +121,6 @@ class SupersedeParityTests(_BindCleanup, TestCase):
         super().setUp()
         ProcessManager.bind_model_process(
             Invoice, SupersedeParityProcess, state_field='status')
-        cache.clear()
-        self.addCleanup(cache.clear)
         _HOOK_LOG.clear()
 
     def _row_at_max(self, status='sp_running', **overrides):
@@ -265,8 +261,6 @@ class ReservedKwargTests(_BindCleanup, TestCase):
         super().setUp()
         ProcessManager.bind_model_process(
             Invoice, ReservedKwargProcess, state_field='status')
-        cache.clear()
-        self.addCleanup(cache.clear)
 
     def test_transition_refuses_and_leaves_no_lock(self):
         invoice = Invoice.objects.create(status='draft')
@@ -454,8 +448,6 @@ class UnclassifiedRestoreFailureTests(_BindCleanup, TestCase):
         super().setUp()
         ProcessManager.bind_model_process(
             Invoice, UnclassifiedRestoreFailureProcess, state_field='status')
-        cache.clear()
-        self.addCleanup(cache.clear)
 
     def _row_with_corrupt_instance_id(self, **overrides):
         fields = dict(

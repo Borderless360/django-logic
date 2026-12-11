@@ -9,7 +9,6 @@ from threading import Event
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.db import OperationalError, connections
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
@@ -201,7 +200,6 @@ class RecordFailureDeclarationTests(SimpleTestCase):
 class FailureFixture:
     def setUp(self):
         super().setUp()
-        cache.clear()
         for observations in (WORK_CALLS, RECORD_CALLS, RECORD_ERROR, CONTEXT_ERROR, LEGACY_CALLS):
             observations.clear()
             self.addCleanup(observations.clear)

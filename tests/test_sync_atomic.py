@@ -1,6 +1,5 @@
 """Opt-in synchronous transactions keep required writes and their state together."""
 
-from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models.signals import post_init, post_save
 from django.test import TransactionTestCase
@@ -31,8 +30,6 @@ class AtomicSynchronousTests(TransactionTestCase):
 
     def setUp(self):
         super().setUp()
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.invoice = Invoice.objects.create(status='draft')
         self.observed = []
 

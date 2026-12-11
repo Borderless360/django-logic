@@ -2,20 +2,19 @@
 
 > Two rules this whole guide follows:
 >
-> 1. **You test your process, not the background machinery.** Delivery,
->    retries, durability, crash recovery and queue routing are the library's
->    job — guaranteed by its own regression suite, a PostgreSQL + Redis
->    stability suite and real-worker tests.
->    Inline process tests need no worker; database-only transitions and non-atomic jobs still need PostgreSQL.
-> 2. **You test the object's journey, not the wiring.** Assert what the object
->    *became* as it moved through the process — its state trajectory, the
->    fields the side-effects changed, and what happens to the caller on failure
->    — not merely that a hook you declared got called. See
->    [Journeys, not mirrors](#journeys-not-mirrors).
+> 1. **You test your process, not the worker.** Delivery, retries, recovery
+>    after a stopped process and queue routing are the work of the library.
+>    Its own suite, its PostgreSQL suite and real-worker tests check them.
+>    Inline process tests need no worker. Non-atomic jobs still need PostgreSQL.
+> 2. **You test what happens to the object, not the declaration.** Assert the
+>    states of the object, the fields that the side effects changed, and what
+>    the caller receives after a failure. A check that a declared function was
+>    called is not enough. See
+>    [Test the behavior, not the declaration](#test-the-behavior-not-the-declaration).
 
 ## Table of contents
 
-1. [Journeys, not mirrors](#journeys-not-mirrors)
+1. [Test the behavior, not the declaration](#test-the-behavior-not-the-declaration)
 2. [Setup](#setup)
 3. [The scenario catalog](#the-scenario-catalog)
 4. [ProcessScenario API reference](#processscenario-api-reference)
@@ -23,27 +22,25 @@
 
 ---
 
-## Journeys, not mirrors
+## Test the behavior, not the declaration
 
-A process test is only worth writing if it can *fail* when the process
-misbehaves. Two kinds of test live in most FSM suites — one of them can't:
+Write a process test only if it can fail when the process does the wrong thing.
 
-**Mirror tests** restate the definition or the implementation. They assert
-that the transition you declared is available, that the side-effect you listed
-got called, or they `patch` an engine internal and check it was invoked. They
-pass whenever the code and the test were written from the same source — the
-code itself — so a regression that keeps the wiring intact but changes the
-*behaviour* sails straight through. Worse: when an AI regenerates the
-implementation it regenerates the matching mirror test in the same pass, so the
-suite becomes self-fulfilling and prevents nothing.
+**A test that repeats the declaration cannot fail.** It asserts that a declared
+transition is available, or that a listed side effect was called.
+Or it patches an engine function and checks the call.
+Such a test passes when the test and the code come from the same source.
+A change that keeps the declaration and changes the behavior still passes.
+A tool that writes the code and this kind of test together gives a test that finds nothing.
 
-**Journey tests** drive a real, persisted object through a transition and
-assert what happened *to it*: the state before → after (including the
-in-progress and failed states, not just the happy target), the fields the
-side-effects changed, the order effects ran in, and — on failure — where the
-object landed, which failure hooks ran, and **what reached the caller**. These
-express intent the code doesn't contain, so they still fail when the engine (or
-a refactor, or an AI rewrite) changes behaviour.
+**A test of the behavior** drives a saved object through a transition and asserts what happened to it:
+
+- the state before and after, also the in-progress state and the failed state;
+- the fields that the side effects changed, and the order of the side effects;
+- after a failure: the final state, the failure callbacks that ran, and the exception that reached the caller.
+
+These assertions state an intent that the code does not contain.
+They fail when the engine or a rewrite changes the behavior.
 
 
 ## Setup
@@ -65,7 +62,7 @@ DJANGO_LOGIC = {
 
 SQLite supports synchronous process tests and default atomic background jobs.
 `BackgroundTransition(atomic=False)` requires PostgreSQL, including inline tests.
-Inline tests start no worker process. Use PostgreSQL and a shared cache to verify concurrent behavior.
+Inline tests start no worker process. Use PostgreSQL to verify concurrent behavior.
 
 If a specific test file needs inline execution while the global setting is
 `'pull'`, use the context manager instead:
@@ -262,12 +259,10 @@ def test_reproduce_stuck_order_12345(self):
     self.assert_state(order, 'fulfilled')
 ```
 
-The five scenarios above are the canonical shapes; every other case
-(condition/permission gating, retry-to-success, the unfinished-job check,
-superseded rows, callback follow-ups, nested processes, the caller
-boundary, the cross-machine cascade) follows the same pattern and is
-pinned in the library's own suite under `tests/` — copy from there when
-you need one.
+The five scenarios above show the common cases. The library's own suite under `tests/` has the others.
+It covers condition and permission checks, a retry that succeeds, the unfinished-job check and superseded jobs.
+It also covers callbacks that start another action, nested processes, the caller boundary and failures across two processes.
+Copy from there when you need one.
 
 ## ProcessScenario API reference
 
@@ -286,21 +281,20 @@ Class attributes: `process_class`, `model`, `state_field` (default
 
 `transition`, `background_transition` and `retry_transition` all accept:
 
-- `fail_side_effect='name'` + `fail_with=SomeError(...)` — only the named
-  side-effect is wrapped to raise; everything else runs for real. Any *other*
-  (unexpected) exception fails the test loudly.
-- `expect_raises=` — pin the caller boundary. An **exception type** (or tuple)
-  asserts it propagated to the caller (the `SideEffects` re-raise contract);
-  **`False`** asserts nothing propagated. Injecting a failure requires an explicit
-  expectation; omitting it raises `ValueError` before the action runs. Without
-  injection, omitting the option asserts that no exception propagated.
-  On a `background_transition` drive the caller boundary is an inline-execution
-  behavior: the runner re-raises the hook's exception to the inline caller,
-  but a production caller in pull mode returns once the row is committed and
-  sees only an enqueue-time refusal (`TransitionNotAllowed`). Use
-  `expect_raises` there for the refusal, and pin the work's own outcome with
-  the row-level assertions — `assert_error_recorded`, `assert_error_count`,
-  `assert_state`.
+- `fail_side_effect='name'` with `fail_with=SomeError(...)` makes the named side effect raise.
+  Every other function runs as usual. Another, unexpected exception fails the test.
+- `expect_raises=` states what the caller receives.
+  An exception type, or a tuple of types, asserts that this exception reached the caller.
+  `False` asserts that no exception reached the caller.
+  An injected failure needs this option. Without it, the call raises `ValueError` before the action runs.
+  Without an injected failure, a call without the option asserts that no exception reached the caller.
+
+  For `background_transition`, the caller boundary belongs to inline execution.
+  The inline runner raises the exception of the side effect to the caller.
+  A caller in pull mode returns when the job is saved, and it sees only a refusal at submission (`TransitionNotAllowed`).
+  There, use `expect_raises` for the refusal.
+  Check the result of the work with `assert_error_recorded`, `assert_error_count` and `assert_state`.
+
   A direct `order.process.fulfil()` call keeps the submission state on the caller's object.
   The worker writes the outcome on its own instance, including during inline execution.
   A scenario drive refreshes the object after it finishes, so `order.status` reflects the saved outcome.
@@ -364,7 +358,9 @@ assert_idempotent(
 ```
 
 Use the application's actual mock in `capture` to check external request counts; model fields alone cannot show a duplicate provider request.
-Pass business arguments as keyword arguments. `refresh_from_db=False` is available for objects that are not saved models.
+Pass business arguments as keyword arguments.
+The second call receives a new copy of the row, as a retry on a worker does. A marker that the first call left on the Python object cannot hide a repeat.
+With `refresh_from_db=False`, both calls receive the same object. Use it for objects that are not saved models.
 The helper checks repeated calls in this scenario. Separate interruption tests must cover failures between a provider accepting work and the application saving its result.
 
 ## Testing without ProcessScenario

@@ -134,7 +134,7 @@ def run_once(queues: list[str], *, isolate: bool) -> bool:
     if isolate and hasattr(os, 'fork'):
         attempts: dict[int, _Attempt] = {}
         pending: deque[_Attempt] = deque()
-        _start_attempt(pk, attempts, pending=pending)
+        _start_attempt(pk, attempts)
         while attempts or pending:
             _harvest(attempts, pending, block=True)
     else:
@@ -173,7 +173,7 @@ def _hour() -> int:
     return int(time.time() // 3600)
 
 
-def _start_attempt(pk: int | None, attempts: dict[int, _Attempt], *, pending, queues=(), hourly=False) -> None:
+def _start_attempt(pk: int | None, attempts: dict[int, _Attempt], *, hourly=False) -> None:
     """Fork one attempt or maintenance pass and track its deadline.
 
     The worker and the job process must not share a database
@@ -221,7 +221,7 @@ def _start_attempt(pk: int | None, attempts: dict[int, _Attempt], *, pending, qu
         status = 1
         try:
             if pk is None:
-                _run_safety_nets(queues, hourly=hourly)
+                _run_safety_nets(hourly=hourly)
             else:
                 run_claimed_transition(pk)
             status = 0
@@ -527,7 +527,7 @@ def _maintenance_pass():
         yield mine
 
 
-def _run_safety_nets(queues=(), *, hourly=False) -> None:
+def _run_safety_nets(*, hourly=False) -> None:
     """Complete jobs at the error limit, report jobs that never started,
     and remove old completed jobs. The worker schedules these checks.
 
@@ -739,7 +739,7 @@ def run_worker(
                 # ready for another worker.
                 if pk is None or stop_requested():
                     break
-                _start_attempt(pk, attempts, pending=pending)
+                _start_attempt(pk, attempts)
                 claimed_any = True
         except Exception as exc:
             # The worker must keep checking running jobs and recording failures.
@@ -765,7 +765,7 @@ def run_worker(
                 and (last_safety_net is None or now - last_safety_net >= SAFETY_NET_SECONDS)):
             hour = _hour()
             try:
-                _start_attempt(None, attempts, pending=pending, queues=queues, hourly=hour != last_report_hour)
+                _start_attempt(None, attempts, hourly=hour != last_report_hour)
                 last_report_hour = hour
             except Exception as exc:
                 logger.error('pull: could not start maintenance: %s', exc)

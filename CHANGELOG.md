@@ -49,6 +49,15 @@
   A pass holds the lock on a second connection. Reserve one more database connection for each worker.
 - A superseded job wrote an ERROR line. The library expects this result when the business state changes while a job waits.
   The line is now a WARNING. `completion_kind` and the `[superseded]` text in `last_error_message` do not change.
+- `assert_idempotent` passed a function that remembers its work on the Python object (#470).
+  A retry on a worker gets a new object, so the test hid a repeated external change.
+  The second call now receives a new copy of the row. With `refresh_from_db=False`, both calls still receive the same object.
+- `ProcessScenario` wrapped a declaration two times when two processes list it (#462).
+  It recorded each call twice and left a wrapper on the declaration after the test.
+  It now wraps each declaration once. It restores every declaration, also after an error during the set-up.
+- The library's own PostgreSQL suite no longer needs Redis (#466). The `dev` extra no longer installs `redis`.
+- Removed: unused arguments of the private worker functions `_start_attempt`, `_run_safety_nets` and `_execute_attempt` (#468).
+  A test that calls or replaces these functions must drop `pending` and `queues`.
 - Removed: the check that refused a job argument dictionary with the key `__dl_type__`.
   Only jobs saved before 6.0.0 have that key. Upgrade from 6.0.0 or later.
 - Removed: the `state_hash` field of the Start line, and `State._get_hash()`. Nothing read them after 6.0.0 removed the state lock.

@@ -3,7 +3,6 @@ from django.db import transaction
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
@@ -102,8 +101,6 @@ class BatchReviewProcess(Process):
 @override_settings(DJANGO_LOGIC=dl_settings(BACKGROUND_EXECUTION='pull'))
 class BusinessOperationTests(TransactionTestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         for process in [DocumentProcess, DocumentReviewProcess, BatchReviewProcess]:
             ProcessManager.bind_model_process(Widget, process, state_field='status')
             self.addCleanup(unbind_model_process, Widget, process)

@@ -14,7 +14,7 @@ Branch pushes do not publish packages.
    before merging yours.
 2. Move the changelog's unreleased entries into a dated version section.
 3. Run `python tests/manage.py test`, including metadata consistency checks.
-   Run the PostgreSQL and Redis checks used by CI as well.
+   Run the PostgreSQL checks used by CI as well.
 4. A release maintainer runs each consumer's validation against the candidate source,
    including the private `django-logic-test` qualification application's real-worker matrix.
    External contributors run the public repository checks above; the maintainer supplies private qualification evidence.
@@ -30,7 +30,7 @@ Branch pushes do not publish packages.
    ```
 
    [The publish workflow](.github/workflows/publish.yml) checks the tag against
-   the package version, requires the PostgreSQL/Redis matrix and dated release notes,
+   the package version, requires the PostgreSQL matrix and dated release notes,
    runs SQLite tests, builds the package, uploads it through
    PyPI trusted publishing, and creates release notes from the changelog.
    Watch the workflow and verify that it succeeds.

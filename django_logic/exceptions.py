@@ -42,6 +42,7 @@ class TransitionTemporarilyUnavailable(TransitionNotAllowed):
     nothing is retrying is stranded, not busy, and raises the plain
     base: no worker will retry it automatically.
     A PostgreSQL row-lock timeout also raises this subclass, with reason ``locked``.
-    A state lock refusal ("State is locked") raises plain ``TransitionNotAllowed``.
+    A side effect that calls an action on the state field of its own action
+    gets plain ``TransitionNotAllowed`` with the same reason.
     The shared reason alone does not determine whether a short retry is appropriate.
     """

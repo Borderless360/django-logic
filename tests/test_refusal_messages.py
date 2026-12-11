@@ -5,7 +5,6 @@ from datetime import timedelta
 from threading import Barrier, Event
 from unittest.mock import Mock, patch
 
-from django.core.cache import cache
 from django.db import connections, transaction
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -36,8 +35,6 @@ class BackgroundRefusalProcess(Process):
 
 class RefusalMessageTests(TestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         self.invoice = Invoice.objects.create(status='draft')
 
     def process(self, process_class):
@@ -327,8 +324,6 @@ class RefusalMessageTests(TestCase):
 @requires_postgres
 class DatabaseLockRefusalMessageTests(TransactionTestCase):
     def test_bound_actions_keep_retry_guidance_while_another_transaction_changes_the_record(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
         widget = Widget.objects.create()
         locked, release = Event(), Event()
 
