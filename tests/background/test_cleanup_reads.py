@@ -1,8 +1,9 @@
 """A cleanup pass reads through its two indexes, not through the whole job table."""
 from datetime import timedelta
+import threading
 
-from django.db import connection
-from django.test import TestCase, override_settings
+from django.db import connection, connections, transaction
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -80,3 +81,40 @@ class CleanupReadTests(TestCase):
             list(TransitionMessage.objects.values_list('instance_id', flat=True).order_by('instance_id')),
             [f'kept-failure-{index}' for index in range(5)],
         )
+
+
+@requires_postgres
+@override_settings(DJANGO_LOGIC=dl_settings(TRANSITION_MESSAGE_CLEANUP_DAYS=7))
+class LockedFailureTests(TransactionTestCase):
+    def test_a_job_stays_while_another_transaction_holds_the_failure_that_it_resolved(self):
+        _completed_jobs(1, days_ago=30, failed=True, record='resolved')
+        _completed_jobs(1, days_ago=20, record='resolved')
+        _completed_jobs(3, days_ago=20, record='plain')
+        failure = TransitionMessage.objects.get(ended_in_failure=True)
+        locked, release = threading.Event(), threading.Event()
+
+        def hold_the_failure():
+            try:
+                with transaction.atomic():
+                    list(TransitionMessage.objects.select_for_update().filter(pk=failure.pk))
+                    locked.set()
+                    release.wait(10)
+            finally:
+                connections.close_all()
+
+        holder = threading.Thread(target=hold_the_failure)
+        holder.start()
+        try:
+            self.assertTrue(locked.wait(5))
+            # The later job is the only record that the failure is resolved, so it must stay with the failure.
+            self.assertEqual(cleanup_completed_transitions(), 3)
+            self.assertEqual(
+                sorted(TransitionMessage.objects.values_list('instance_id', 'ended_in_failure')),
+                [('resolved-0', False), ('resolved-0', True)],
+            )
+        finally:
+            release.set()
+            holder.join(timeout=10)
+
+        self.assertEqual(cleanup_completed_transitions(), 2)
+        self.assertFalse(TransitionMessage.objects.exists())

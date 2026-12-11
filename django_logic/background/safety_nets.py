@@ -280,42 +280,54 @@ def _delete_in_batches(eligible, *, resolved=None) -> int:
     that one of its jobs resolved.
     """
     deleted = 0
+    kept = []
     while True:
         with transaction.atomic():
+            candidates = eligible.exclude(pk__in=kept) if kept else eligible
             message_ids = list(
-                eligible.select_for_update(skip_locked=True).order_by('modified', 'pk')
+                candidates.select_for_update(skip_locked=True).order_by('modified', 'pk')
                 .values_list('pk', flat=True)[:_CLEANUP_BATCH_SIZE]
             )
             if not message_ids:
                 break
             if resolved is not None:
-                deleted += _delete_resolved_failures(resolved, message_ids)
+                removed, still_needed = _delete_resolved_failures(resolved, message_ids)
+                deleted += removed
+                if still_needed:
+                    # A later pass deletes these jobs with their failures.
+                    kept += still_needed
+                    message_ids = [message_id for message_id in message_ids if message_id not in still_needed]
             # Recheck eligibility because a row can change after selection.
             _, counts = eligible.filter(pk__in=message_ids).delete()
         deleted += counts.get(TransitionMessage._meta.label, 0)
     return deleted
 
 
-def _delete_resolved_failures(failures, later_job_ids) -> int:
+def _delete_resolved_failures(failures, later_job_ids):
     """Delete the failures that came before one of these jobs of the same instance and process.
 
     The read starts from the jobs of one batch and uses the failure index.
     A kept failure that no job resolves costs this read nothing.
+
+    Return the number of deleted failures, and the jobs that must stay. A job
+    stays when another transaction holds a failure that it resolved. The job is
+    the only record that the failure is resolved.
     """
     earlier_failure = failures.filter(
         completed_at__lt=OuterRef('completed_at'), **{name: OuterRef(name) for name in _JOB_KEY},
     )
+    later_jobs = TransitionMessage.objects.filter(pk__in=later_job_ids)
     resolving = (
-        TransitionMessage.objects.filter(pk__in=later_job_ids).filter(Exists(earlier_failure))
+        later_jobs.filter(Exists(earlier_failure))
         .values(*_JOB_KEY).annotate(latest=Max('completed_at')).order_by()
     )
     deleted = 0
+    still_needed = []
     for job in resolving:
-        latest = job.pop('latest')
-        failure_ids = list(
-            failures.filter(completed_at__lt=latest, **job).select_for_update(skip_locked=True)
-            .values_list('pk', flat=True)
-        )
+        resolved = failures.filter(completed_at__lt=job.pop('latest'), **job)
+        failure_ids = list(resolved.select_for_update(skip_locked=True).values_list('pk', flat=True))
         _, counts = failures.filter(pk__in=failure_ids).delete()
         deleted += counts.get(TransitionMessage._meta.label, 0)
-    return deleted
+        if resolved.exists():
+            still_needed += later_jobs.filter(**job).values_list('pk', flat=True)
+    return deleted, still_needed
