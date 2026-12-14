@@ -105,7 +105,7 @@ class RunTests(TestCase):
 
 
     def test_a_failure_runs_the_failure_callbacks_and_re_raises(self):
-        with self.assertRaisesRegex(ValueError, 'the store said no'):
+        with self.captureOnCommitCallbacks(execute=True), self.assertRaisesRegex(ValueError, 'the store said no'):
             self.invoice.lockfree.post_fails()
         self.assertEqual(_ran, [('failure', 'ValueError')])
 
@@ -156,7 +156,8 @@ class BackgroundInFlightTests(TestCase):
         )
 
     def test_it_runs_while_a_background_transition_is_uncompleted(self):
-        self.invoice.lockfree.post(parcel=1)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.invoice.lockfree.post(parcel=1)
         self.assertEqual(_ran, [('side_effect', 1), ('callback', 1)])
 
     def test_a_lock_taking_sibling_waits_for_the_background_transition(self):

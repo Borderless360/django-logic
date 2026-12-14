@@ -420,6 +420,37 @@ assertions depend on real transaction boundaries — e.g. proving a failed
 attempt's writes rolled back. An `atomic=False` job runs inside `TestCase` too:
 in the test runtime it joins the test's transaction.
 
+### Callbacks in a Django `TestCase`
+
+The callbacks of a synchronous transition run when the outer transaction commits. Its INFO end line waits for the same commit.
+Django never commits the transaction that wraps a `TestCase` test, so the callbacks do not run in that test.
+Capture them to check their result:
+
+```python
+class ApprovalTests(TestCase):
+    def test_approval_sends_the_confirmation(self):
+        order = Order.objects.create(status='draft')
+        with self.captureOnCommitCallbacks(execute=True):
+            order.process.approve()
+        self.assertEqual(len(mail.outbox), 1)
+```
+
+The capture runs the callbacks when its block ends. It also runs the callbacks of a transition that a callback starts.
+Give `using=` when the record is on another database than `default`.
+With pytest-django, the `django_capture_on_commit_callbacks` fixture does the same.
+The capture commits nothing, so it cannot show what another connection reads.
+
+Use a test with real commits (`TransactionTestCase`, or `ProcessScenario` alone) in these cases:
+
+- The code under test reads the result of a callback in the same call. An example is a view that answers with it.
+- The test uses `assert_callbacks_ran` or `assert_failure_callbacks_ran`.
+- The test checks a commit, a rollback or what another connection reads.
+
+A scenario class that also extends `TestCase` follows the `TestCase` rule.
+
+A background transition is different in inline execution. Its job runs in the caller, and the callbacks of the job run with it.
+They do not wait for a commit.
+
 ### An uncompleted row as a fixture
 
 Tests that pin behaviour around the unfinished-job check need a live

@@ -221,7 +221,8 @@ class ParityMatrixTests(TestCase):
                     'bg_transition': 'done', 'bg_action': 'draft'}
         for action in ALL_ACTIONS:
             CALLBACK_STATE.clear()
-            _drive(self._fresh(), action)
+            with self.captureOnCommitCallbacks(execute=True):
+                _drive(self._fresh(), action)
             self.assertEqual(CALLBACK_STATE.get('status'), expected[action], action)
 
     def test_side_effects_precede_the_target_write_and_callbacks_follow_it(self):
@@ -234,7 +235,8 @@ class ParityMatrixTests(TestCase):
                     'bg_transition': 'done', 'bg_action': 'draft'}
         for action in ALL_ACTIONS:
             ORDER.clear()
-            _drive(self._fresh(), action)
+            with self.captureOnCommitCallbacks(execute=True):
+                _drive(self._fresh(), action)
             self.assertEqual(
                 ORDER,
                 [('side_effect', 'draft'), ('callback', expected[action])],
@@ -253,7 +255,7 @@ class ParityMatrixTests(TestCase):
         for action in ('sync_transition', 'bg_transition'):
             ORDER.clear()
             widget = self._fresh()
-            with self.assertRaises(ValueError):
+            with self.captureOnCommitCallbacks(execute=True), self.assertRaises(ValueError):
                 _drive(widget, action)
             if action == 'bg_transition':
                 # The synchronous path runs the terminal sequence on its only
@@ -279,7 +281,8 @@ class ParityMatrixTests(TestCase):
             HOP_SEEN.clear()
             widget = self._fresh()
             kwargs = dict(JSON_KWARGS)
-            _drive(widget, parent, user=self.user, **kwargs)
+            with self.captureOnCommitCallbacks(execute=True):
+                _drive(widget, parent, user=self.user, **kwargs)
             widget.refresh_from_db()
             self.assertEqual(widget.status, 'chained', parent)
             hop_kwargs = {k: v for k, v in HOP_SEEN.items()
