@@ -7,6 +7,13 @@ Use [the 6.1.2 guide](https://github.com/Borderless360/django-logic/blob/v6.1.2/
 The migrations of the job table apply in the forward direction only.
 Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
 
+## From 26.12.11
+
+This release adds no migration and no setting. It changes how tests behave. A deployed application behaves as before.
+
+`from_snapshot` now raises `ValueError` for a name that the model does not have. Correct the name in the snapshot.
+A snapshot that gives `state` for a model without a `status` field must give `state_field`.
+
 ## From 6.1.2 to 26.12.11
 
 This release adds no migration and no setting. Old and new processes can run together during the upgrade.
