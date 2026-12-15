@@ -6,8 +6,7 @@ Each test here fails if its guard is removed:
 * a bare string where a list of names belongs must raise, not iterate the
   string one character at a time.
 * ``from_snapshot`` must reject a snapshot of another model and a name that
-  the model does not have, and must own the restored instance's
-  ``TransitionMessage`` row.
+  the model does not have, and must save no row when it refuses.
 * the wrong entrypoint, and an injection that never fired, must fail at once
   rather than later for some other reason.
 * ``process_name`` derives from ``process_class`` when a scenario declares no
@@ -15,6 +14,7 @@ Each test here fails if its guard is removed:
 """
 import datetime
 
+from django.db.models.signals import post_init
 from django.test import override_settings
 from django.utils import timezone
 
@@ -188,6 +188,21 @@ class SnapshotRestoreGuardTests(ProcessScenario):
         self.assertIn("'status'", str(raised.exception))
         self.assertIn('state_field', str(raised.exception))
         self.assertFalse(InvoiceLine.objects.exists())
+
+    def test_a_type_error_of_the_model_reaches_the_caller_with_its_own_cause(self):
+        widget = self.create_instance(status='draft', se_log='refused text')
+        data = self.snapshot(widget)
+        Widget.objects.filter(pk=widget.pk).delete()
+
+        def refuse_the_text(sender, instance, **kwargs):
+            if instance.se_log == 'refused text':
+                raise TypeError('se_log refuses this text')
+
+        post_init.connect(refuse_the_text, sender=Widget)
+        self.addCleanup(post_init.disconnect, refuse_the_text, sender=Widget)
+        with self.assertRaisesMessage(TypeError, 'se_log refuses this text'):
+            from_snapshot(data)
+        self.assertFalse(Widget.objects.exists())
 
     def test_a_captured_record_with_a_foreign_key_and_a_generated_field_is_restored(self):
         receipt = InvoiceReceipt.objects.create(invoice=Invoice.objects.create(), note='paid')

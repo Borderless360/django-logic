@@ -86,10 +86,13 @@ def from_snapshot(data_or_path, *, model=None):
     if data.get('state') is not None:
         values[data.get('state_field', 'status')] = data['state']
     try:
-        # The model refuses a name that it does not have. An assignment would
-        # keep the value on the object and save the default of the column.
+        # The model refuses a name that it does not have. An assignment keeps such
+        # a value on the object and saves the default of the field.
         instance = model(**values)
     except TypeError as error:
+        # Any other TypeError comes from the code of the model, so it keeps its own cause.
+        if 'unexpected keyword argument' not in str(error):
+            raise
         raise ValueError(
             f'snapshot: cannot restore {model._meta.label!r}: {error}. '
             f'Correct or remove each name that the model does not have. '

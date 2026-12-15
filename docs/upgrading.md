@@ -11,8 +11,9 @@ Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
 
 This release adds no migration and no setting. It changes how tests behave. A deployed application behaves as before.
 
-`from_snapshot` now raises `ValueError` for a name that the model does not have. Correct the name in the snapshot.
+`from_snapshot` now raises `ValueError` for a name that the model does not have. Correct or remove the name in the snapshot.
 A snapshot that gives `state` for a model without a `status` field must give `state_field`.
+The constructor of the model now gets the recorded values. A custom `__init__` or a `post_init` receiver sees them as the snapshot gives them, such as text for a date.
 
 ## From 6.1.2 to 26.12.11
 

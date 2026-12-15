@@ -260,7 +260,8 @@ def test_reproduce_stuck_order_12345(self):
 ```
 
 `from_snapshot` builds the record with the constructor of the model. It refuses a name that the model does not have.
-The error gives each such name. When the model renames or removes a field, correct the name in the snapshot.
+The error gives each such name. When the model renames or removes a field, correct or remove the name in the snapshot.
+A custom `__init__` or a `post_init` receiver gets the values as the snapshot gives them, such as text for a date.
 
 A snapshot that you write by hand can give some of the fields. The other fields get their defaults.
 The restore writes `state` to `status`, or to the name that `state_field` gives.
