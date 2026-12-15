@@ -140,14 +140,7 @@ def _command_name(command):
 
 def _after_commit(using, function, *, robust=False):
     """Run ``function`` when the outermost transaction commits."""
-    from django_logic.conf import sync_enabled
-
-    blocks = transaction.get_connection(using).atomic_blocks
-    if sync_enabled() and blocks and all(getattr(block, '_from_testcase', False) for block in blocks):
-        # Django TestCase never commits its wrapper. An application atomic block still controls delivery.
-        function()
-    else:
-        transaction.on_commit(function, using=using, robust=robust)
+    transaction.on_commit(function, using=using, robust=robust)
 
 
 def reload_after_rollback(state, *, prefix):

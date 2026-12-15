@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- A Django `TestCase` ran the callbacks of a synchronous transition at once after `enable_sync()` (#456).
+  A deployed application runs them when the outer transaction commits. So such a test did not follow the rule of the application.
+  In such a test, the callbacks of a transition that a callback started did not run at all.
+  This test-only path no longer exists. The callbacks of a synchronous transition and the INFO lines of every transition wait for a commit in every test.
+  Wrap the action in `captureOnCommitCallbacks(execute=True)`, or use a test with real commits.
+  A test that expects a callback to leave a value as it was still passes, but it no longer checks the callback.
+  The [upgrade guide](docs/upgrading.md) gives both corrections.
+  A background transition in inline execution still runs its job and the callbacks of the job in the caller.
 - `from_snapshot` accepted a name that the model does not have (#463).
   It kept the value on the Python object and saved the row with the default of the field.
   It now builds the record with the constructor of the model and raises `ValueError` before it saves.

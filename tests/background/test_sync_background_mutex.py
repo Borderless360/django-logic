@@ -259,7 +259,7 @@ class SyncTransitionGatedByTransitionMessageTests(TestCase):
         )
         state = State(widget, 'status', 'process')
 
-        with self.assertRaises(IntegrityError):
+        with self.captureOnCommitCallbacks(execute=True), self.assertRaises(IntegrityError):
             # SideEffects.execute routes the failure into fail_transition
             # itself before it re-raises.
             action.change_state(state)

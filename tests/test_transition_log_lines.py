@@ -86,7 +86,7 @@ class TransitionLogLineTests(TestCase):
         return [record.getMessage() for record in logs.records if record.levelno == logging.INFO]
 
     def test_a_synchronous_transition_writes_one_info_line(self):
-        with self.assertLogs('django-logic', level='DEBUG') as logs:
+        with self.assertLogs('django-logic', level='DEBUG') as logs, self.captureOnCommitCallbacks(execute=True):
             tr_id = self.invoice.log_lines.approve()
 
         self.assertEqual(self.levels(logs), {'INFO': 1, 'DEBUG': 10})
@@ -94,7 +94,7 @@ class TransitionLogLineTests(TestCase):
         self.assertRegex(line, rf"^{tr_id} Complete approve {self.key} from 'draft' to 'approved' in \d+ ms$")
 
     def test_a_transition_without_a_target_reports_the_unchanged_state(self):
-        with self.assertLogs('django-logic', level='INFO') as logs:
+        with self.assertLogs('django-logic', level='INFO') as logs, self.captureOnCommitCallbacks(execute=True):
             tr_id = self.invoice.log_lines.check()
 
         line, = self.info_lines(logs)
@@ -120,7 +120,7 @@ class TransitionLogLineTests(TestCase):
         ))
 
     def test_a_failed_transition_keeps_its_error_line_and_writes_no_completion(self):
-        with self.assertLogs('django-logic', level='DEBUG') as logs:
+        with self.assertLogs('django-logic', level='DEBUG') as logs, self.captureOnCommitCallbacks(execute=True):
             with self.assertRaises(ValueError):
                 self.invoice.log_lines.refuse()
 
@@ -128,7 +128,7 @@ class TransitionLogLineTests(TestCase):
         self.assertEqual(self.info_lines(logs), [])
 
     def test_a_rolled_back_transition_writes_no_completion(self):
-        with self.assertLogs('django-logic', level='DEBUG') as logs:
+        with self.assertLogs('django-logic', level='DEBUG') as logs, self.captureOnCommitCallbacks(execute=True):
             with transaction.atomic():
                 self.invoice.log_lines.approve()
                 transaction.set_rollback(True)
@@ -151,7 +151,7 @@ class TransitionLogLineTests(TestCase):
 
     def test_log_records_carry_argument_names_without_values(self):
         user = get_user_model().objects.create(username='casey@example.com')
-        with self.assertLogs('django-logic', level='DEBUG') as logs:
+        with self.assertLogs('django-logic', level='DEBUG') as logs, self.captureOnCommitCallbacks(execute=True):
             self.invoice.log_lines.approve(user=user, delivery_note='leave the parcel with a neighbour')
 
         start, = [record for record in logs.records if ' Start ' in record.getMessage()]
@@ -165,7 +165,7 @@ class TransitionLogLineTests(TestCase):
             self.assertNotIn('casey@example.com', str(vars(record)))
 
     def test_a_failed_callback_line_carries_argument_names_without_values(self):
-        with self.assertLogs('django-logic', level='ERROR') as logs:
+        with self.assertLogs('django-logic', level='ERROR') as logs, self.captureOnCommitCallbacks(execute=True):
             self.invoice.log_lines.notify(delivery_note='leave the parcel with a neighbour')
 
         record, = logs.records
@@ -195,7 +195,7 @@ class NestedTransitionLogLineTests(TestCase):
         return line
 
     def test_a_transition_that_no_other_transition_called_names_no_root(self):
-        with self.assertLogs('django-logic', level='INFO') as logs:
+        with self.assertLogs('django-logic', level='INFO') as logs, self.captureOnCommitCallbacks(execute=True):
             self.first.log_lines.relay()
 
         self.assertRegex(self.line_of(logs, self.first, 'Complete'), r" from 'draft' to 'approved' in \d+ ms$")

@@ -121,7 +121,8 @@ class CallbackIsolationInTransactionTests(TestCase):
         Invoice.objects.create(status='healthy')
 
     def test_failing_success_callback_does_not_poison_or_block_later_callbacks(self):
-        _process(self.invoice).approve()
+        with self.captureOnCommitCallbacks(execute=True):
+            _process(self.invoice).approve()
 
         self.assertEqual(RECORDED, ['poison_attempt', 'record'])
         self.invoice.refresh_from_db()
@@ -129,7 +130,7 @@ class CallbackIsolationInTransactionTests(TestCase):
         self._assert_connection_healthy()
 
     def test_failing_failure_callback_does_not_poison_or_block_later_callbacks(self):
-        with self.assertRaises(ValueError):
+        with self.captureOnCommitCallbacks(execute=True), self.assertRaises(ValueError):
             _process(self.invoice).explode()
 
         self.assertEqual(RECORDED, ['poison_attempt', 'record'])
@@ -142,7 +143,9 @@ class CallbackIsolationInTransactionTests(TestCase):
         ProcessManager.bind_model_process(
             Invoice, _HookProcess, state_field='status')
         try:
-            self.invoice.hook_process.chain()
+            # The callback reads the bound attribute, so it must run before the binding goes.
+            with self.captureOnCommitCallbacks(execute=True):
+                self.invoice.hook_process.chain()
         finally:
             ProcessManager.bindings = [
                 b for b in ProcessManager.bindings
@@ -154,6 +157,7 @@ class CallbackIsolationInTransactionTests(TestCase):
         self.invoice.refresh_from_db()
         # The follow-up's side effect blew up (swallowed, best-effort) —
         # the first transition's target stands and the connection works.
+        self.assertEqual(RECORDED, ['poison_attempt'])
         self.assertEqual(self.invoice.status, 'approved')
         self._assert_connection_healthy()
 
@@ -177,7 +181,8 @@ class CallbackKeepsItsWritesInTransactionTests(TestCase):
         self.invoice = Invoice.objects.create(status='draft')
 
     def test_success_callback_keeps_the_row_it_saved_before_it_failed(self):
-        _keep_writes_process(self.invoice).approve()
+        with self.captureOnCommitCallbacks(execute=True):
+            _keep_writes_process(self.invoice).approve()
 
         self.assertTrue(Invoice.objects.filter(status='saved_first').exists())
         self.assertEqual(RECORDED, ['record'])
@@ -185,7 +190,7 @@ class CallbackKeepsItsWritesInTransactionTests(TestCase):
         self.assertEqual(self.invoice.status, 'approved')
 
     def test_failure_callback_keeps_the_row_it_saved_before_it_failed(self):
-        with self.assertRaises(ValueError):
+        with self.captureOnCommitCallbacks(execute=True), self.assertRaises(ValueError):
             _keep_writes_process(self.invoice).explode()
 
         self.assertTrue(Invoice.objects.filter(status='saved_first').exists())
@@ -205,7 +210,8 @@ class CallbackKeepsItsWritesInTransactionTests(TestCase):
         self.assertEqual(self.invoice.status, 'approved')
 
     def test_database_error_still_discards_the_callback_writes(self):
-        _keep_writes_process(self.invoice).approve_with_database_error()
+        with self.captureOnCommitCallbacks(execute=True):
+            _keep_writes_process(self.invoice).approve_with_database_error()
 
         self.assertFalse(Invoice.objects.filter(status='discarded').exists())
         self.assertEqual(RECORDED, ['record'])

@@ -11,6 +11,26 @@ Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
 
 This release adds no migration and no setting. It changes how tests behave. A deployed application behaves as before.
 
+After `enable_sync()`, a Django `TestCase` ran the callbacks of a synchronous transition at once. It now runs them only after a commit.
+The INFO lines of a transition follow the same rule. This covers the end line of a synchronous transition and the `Queued` line of a background transition.
+
+These `TestCase` tests change:
+
+- A test that expects a callback to change a value now fails.
+- A test that reads an INFO line of a transition now fails.
+- A test that expects a callback to leave a value as it was still passes. But it no longer checks the callback.
+
+Apply one of these two corrections to each such test:
+
+- Wrap the action in `self.captureOnCommitCallbacks(execute=True)`. To read a line, put the capture inside the `assertLogs` block.
+- Use a test with real commits when the code under test reads the result in the same call.
+  The same applies to a test that uses `assert_callbacks_ran` or `assert_failure_callbacks_ran`.
+  It also applies to a test that checks the side effects of a transition that a callback starts.
+
+A test with real commits does not change. A suite without `enable_sync()` does not change.
+A background transition in inline execution still runs its job and the callbacks of the job at once.
+See [callbacks in a Django `TestCase`](TESTING_GUIDE.md#callbacks-in-a-django-testcase).
+
 `from_snapshot` now raises `ValueError` for a name that the model does not have. Correct or remove the name in the snapshot.
 A snapshot that gives `state` for a model without a `status` field must give `state_field`.
 The constructor of the model now gets the recorded values. A custom `__init__` or a `post_init` receiver sees them as the snapshot gives them, such as text for a date.

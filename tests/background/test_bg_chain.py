@@ -242,7 +242,8 @@ class SyncToBackgroundRequestChainTests(TestCase):
 
     def test_callback_does_not_forward_unrelated_caller_arguments(self):
         # The callback chooses which inputs the next transition receives.
-        self.widget.request_chain_process.kick(user_id=42)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.widget.request_chain_process.kick(user_id=42)
         self.widget.refresh_from_db()
         self.assertEqual(self.widget.status, 'done')
         self.assertNotIn('user_id', _CHAIN_SEEN)
@@ -254,7 +255,8 @@ class SyncToBackgroundRequestChainTests(TestCase):
         self.assertEqual(self.widget.status, 'draft')
 
     def test_callback_to_another_process_records_the_process_it_calls(self):
-        parent_id = self.widget.request_chain_process.kick_audit(root_id='root')
+        with self.captureOnCommitCallbacks(execute=True):
+            parent_id = self.widget.request_chain_process.kick_audit(root_id='root')
         self.widget.refresh_from_db()
         self.assertEqual(self.widget.status, 'kicked')
         self.assertEqual(self.widget.audit_status, 'audited')
