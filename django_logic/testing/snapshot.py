@@ -75,29 +75,33 @@ def from_snapshot(data_or_path, *, model=None):
 
     recorded = data.get('model')
     if recorded and recorded.lower() != model._meta.label.lower():
-        # Field names of a different model mostly do not overlap, so the
-        # unknown-field drop below would silently corrupt the restore.
+        # Some names of another model can match, so the restore would save a wrong record.
         raise ValueError(
             f'snapshot: captured from {recorded!r} but restoring into '
             f'{model._meta.label!r}. Pass the model the snapshot came from '
             f'(or a scenario whose ``model`` is {recorded!r}).'
         )
 
-    instance = model()
-    for attname, value in (data.get('fields') or {}).items():
-        # No try/except: ``fields`` comes from the model's own concrete fields,
-        # so a name that does not exist means the snapshot does not belong to
-        # this model — which the label check above already rejects loudly.
-        setattr(instance, attname, value)
-    # Ensure the state field reflects the snapshot even if it wasn't a concrete
-    # field name match.
-    state_field = data.get('state_field', 'status')
-    if 'state' in data and data['state'] is not None:
-        setattr(instance, state_field, data['state'])
+    values = dict(data.get('fields') or {})
+    if data.get('state') is not None:
+        values[data.get('state_field', 'status')] = data['state']
+    try:
+        # The model refuses a name that it does not have. An assignment keeps such
+        # a value on the object and saves the default of the field.
+        instance = model(**values)
+    except TypeError as error:
+        # Any other TypeError comes from the code of the model, so it keeps its own cause.
+        if 'unexpected keyword argument' not in str(error):
+            raise
+        raise ValueError(
+            f'snapshot: cannot restore {model._meta.label!r}: {error}. '
+            f'Correct or remove each name that the model does not have. '
+            f'A snapshot of a model whose state field is not ``status`` must give ``state_field``.'
+        ) from error
     if data.get('pk') is not None:
         instance.pk = data['pk']
     instance.save(force_insert=True)
-    # The setattrs above wrote serialized forms (ISO strings, str Decimals);
+    # The snapshot gives serialized forms (ISO strings, str Decimals);
     # the save coerced them in the DATABASE, but the in-memory instance still
     # carries the strings — a condition like ``if instance.band:`` would see
     # ``bool('0.000') == True`` where production saw ``bool(Decimal('0.000'))

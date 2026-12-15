@@ -5,8 +5,8 @@ Each test here fails if its guard is removed:
 
 * a bare string where a list of names belongs must raise, not iterate the
   string one character at a time.
-* ``from_snapshot`` must reject a snapshot of another model, and must own the
-  restored instance's ``TransitionMessage`` row.
+* ``from_snapshot`` must reject a snapshot of another model and a name that
+  the model does not have, and must save no row when it refuses.
 * the wrong entrypoint, and an injection that never fired, must fail at once
   rather than later for some other reason.
 * ``process_name`` derives from ``process_class`` when a scenario declares no
@@ -14,6 +14,7 @@ Each test here fails if its guard is removed:
 """
 import datetime
 
+from django.db.models.signals import post_init
 from django.test import override_settings
 from django.utils import timezone
 
@@ -30,7 +31,7 @@ from tests.background.models import (
     WidgetProcess,
     WidgetSyncProcess,
 )
-from tests.models import Invoice
+from tests.models import Invoice, InvoiceLine, InvoiceReceipt
 
 
 # --- A bare string where a list of names belongs ----------------------------
@@ -161,6 +162,67 @@ class SnapshotRestoreGuardTests(ProcessScenario):
         data['model'] = Invoice._meta.label
         with self.assertRaises(ValueError):
             self.from_snapshot(data)
+
+    def test_a_name_that_the_model_does_not_have_is_refused_before_a_row_is_saved(self):
+        widget = self.create_instance(status='fulfilling', se_log='label bought,')
+        data = self.snapshot(widget)
+        Widget.objects.filter(pk=widget.pk).delete()
+        # The model renamed one field and removed another after the test recorded the snapshot.
+        data['fields']['side_effect_log'] = data['fields'].pop('se_log')
+        data['fields']['removed_flag'] = True
+        for restore in (self.from_snapshot, from_snapshot):
+            with self.subTest(restore=restore.__qualname__):
+                with self.assertRaises(ValueError) as raised:
+                    restore(data)
+                message = str(raised.exception)
+                self.assertIn('bg_tests.Widget', message)
+                self.assertIn("'side_effect_log'", message)
+                self.assertIn("'removed_flag'", message)
+                self.assertFalse(Widget.objects.exists())
+
+    def test_a_state_is_refused_when_the_model_does_not_have_the_name_that_receives_it(self):
+        invoice = Invoice.objects.create()
+        # A snapshot that gives no ``state_field`` writes its state to ``status``.
+        with self.assertRaises(ValueError) as raised:
+            from_snapshot({'model': 'tests.InvoiceLine', 'state': 'paid', 'fields': {'invoice_id': invoice.pk}})
+        self.assertIn("'status'", str(raised.exception))
+        self.assertIn('state_field', str(raised.exception))
+        self.assertFalse(InvoiceLine.objects.exists())
+
+    def test_a_type_error_of_the_model_reaches_the_caller_with_its_own_cause(self):
+        widget = self.create_instance(status='draft', se_log='refused text')
+        data = self.snapshot(widget)
+        Widget.objects.filter(pk=widget.pk).delete()
+
+        def refuse_the_text(sender, instance, **kwargs):
+            if instance.se_log == 'refused text':
+                raise TypeError('se_log refuses this text')
+
+        post_init.connect(refuse_the_text, sender=Widget)
+        self.addCleanup(post_init.disconnect, refuse_the_text, sender=Widget)
+        with self.assertRaisesMessage(TypeError, 'se_log refuses this text'):
+            from_snapshot(data)
+        self.assertFalse(Widget.objects.exists())
+
+    def test_a_captured_record_with_a_foreign_key_and_a_generated_field_is_restored(self):
+        receipt = InvoiceReceipt.objects.create(invoice=Invoice.objects.create(), note='paid')
+        data = snapshot(receipt)
+        self.assertLessEqual({'invoice_id', 'computed_note'}, set(data['fields']))
+        InvoiceReceipt.objects.filter(pk=receipt.pk).delete()
+
+        restored = from_snapshot(data)
+
+        self.assertEqual((restored.pk, restored.invoice_id), (receipt.pk, receipt.invoice_id))
+        self.assertEqual((restored.note, restored.computed_note), ('paid', 'PAID'))
+
+    def test_a_hand_written_snapshot_with_some_fields_keeps_the_defaults_of_the_others(self):
+        restored = self.from_snapshot({
+            'model': 'bg_tests.Widget', 'state': 'fulfilling', 'fields': {'se_log': 'label bought,'},
+        })
+        self.assertEqual(
+            (restored.status, restored.se_log, restored.audit_status),
+            ('fulfilling', 'label bought,', 'clean'),
+        )
 
 
 

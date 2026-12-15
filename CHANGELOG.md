@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+- `from_snapshot` accepted a name that the model does not have (#463).
+  It kept the value on the Python object and saved the row with the default of the field.
+  It now builds the record with the constructor of the model and raises `ValueError` before it saves.
+  The message gives each such name. The same applies to the name that receives `state`.
+  A custom `__init__` or a `post_init` receiver now gets the recorded values, such as text for a date.
+  It got the defaults of the fields before. A `TypeError` from such code reaches the caller unchanged.
+  A snapshot of a model whose state field is not `status` must give `state_field`.
+  The restore does not detect a state that goes to another field of the model.
+
 ## [26.12.11] — 2026-12-11
 
 This release adds no migration and no setting. Workers and producers of 6.x can run together with it.
