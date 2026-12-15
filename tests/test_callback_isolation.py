@@ -143,7 +143,9 @@ class CallbackIsolationInTransactionTests(TestCase):
         ProcessManager.bind_model_process(
             Invoice, _HookProcess, state_field='status')
         try:
-            self.invoice.hook_process.chain()
+            # The callback reads the bound attribute, so it must run before the binding goes.
+            with self.captureOnCommitCallbacks(execute=True):
+                self.invoice.hook_process.chain()
         finally:
             ProcessManager.bindings = [
                 b for b in ProcessManager.bindings
@@ -155,6 +157,7 @@ class CallbackIsolationInTransactionTests(TestCase):
         self.invoice.refresh_from_db()
         # The follow-up's side effect blew up (swallowed, best-effort) —
         # the first transition's target stands and the connection works.
+        self.assertEqual(RECORDED, ['poison_attempt'])
         self.assertEqual(self.invoice.status, 'approved')
         self._assert_connection_healthy()
 

@@ -120,7 +120,7 @@ class TransitionLogLineTests(TestCase):
         ))
 
     def test_a_failed_transition_keeps_its_error_line_and_writes_no_completion(self):
-        with self.assertLogs('django-logic', level='DEBUG') as logs:
+        with self.assertLogs('django-logic', level='DEBUG') as logs, self.captureOnCommitCallbacks(execute=True):
             with self.assertRaises(ValueError):
                 self.invoice.log_lines.refuse()
 
@@ -128,7 +128,7 @@ class TransitionLogLineTests(TestCase):
         self.assertEqual(self.info_lines(logs), [])
 
     def test_a_rolled_back_transition_writes_no_completion(self):
-        with self.assertLogs('django-logic', level='DEBUG') as logs:
+        with self.assertLogs('django-logic', level='DEBUG') as logs, self.captureOnCommitCallbacks(execute=True):
             with transaction.atomic():
                 self.invoice.log_lines.approve()
                 transaction.set_rollback(True)
@@ -151,7 +151,7 @@ class TransitionLogLineTests(TestCase):
 
     def test_log_records_carry_argument_names_without_values(self):
         user = get_user_model().objects.create(username='casey@example.com')
-        with self.assertLogs('django-logic', level='DEBUG') as logs:
+        with self.assertLogs('django-logic', level='DEBUG') as logs, self.captureOnCommitCallbacks(execute=True):
             self.invoice.log_lines.approve(user=user, delivery_note='leave the parcel with a neighbour')
 
         start, = [record for record in logs.records if ' Start ' in record.getMessage()]

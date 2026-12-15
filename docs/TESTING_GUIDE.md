@@ -331,7 +331,7 @@ Class attributes: `process_class`, `model`, `state_field` (default
 
 | Assertion | Checks |
 |---|---|
-| `assert_side_effects_ran(names)` / `assert_side_effects_not_ran(names)` | Which side-effects executed in the last tracked drive (by function `__name__` — tracked, not mocked: the real code ran). Tracking covers the whole process tree, including callback follow-ups. |
+| `assert_side_effects_ran(names)` / `assert_side_effects_not_ran(names)` | Which side-effects executed in the last tracked drive (by function `__name__` — tracked, not mocked: the real code ran). In a test with real commits, tracking covers the whole process tree, including callback follow-ups. |
 | `assert_callbacks_ran(names)` | Which callbacks executed. |
 | `assert_failure_callbacks_ran(names)` | Which failure hooks executed (for failure-path scenarios). |
 
@@ -374,8 +374,9 @@ The helper checks repeated calls in this scenario. Separate interruption tests m
 
 ## Testing without ProcessScenario
 
-Plain `TestCase` works fine once inline execution is on — the scenario class is
-convenience, not a requirement:
+A plain `TestCase` also works once inline execution is on. The scenario class is a convenience, not a requirement.
+In a `TestCase`, the callbacks of a synchronous transition run only inside a capture.
+See [callbacks in a Django `TestCase`](#callbacks-in-a-django-testcase). The examples below drive a background transition:
 
 ```python
 from django_logic.background.models import TransitionMessage
@@ -427,13 +428,19 @@ Django never commits the transaction that wraps a `TestCase` test, so the callba
 Capture them to check their result:
 
 ```python
+from django.core import mail
+
+
 class ApprovalTests(TestCase):
-    def test_approval_sends_the_confirmation(self):
+    # In this example, approve declares callbacks=[send_approval_email].
+    def test_approval_sends_an_email(self):
         order = Order.objects.create(status='draft')
         with self.captureOnCommitCallbacks(execute=True):
             order.process.approve()
         self.assertEqual(len(mail.outbox), 1)
 ```
+
+To read the INFO end line, put the capture inside the `assertLogs` block. The line then comes while the block reads.
 
 The capture runs the callbacks when its block ends. It also runs the callbacks of a transition that a callback starts.
 Give `using=` when the record is on another database than `default`.
@@ -444,12 +451,18 @@ Use a test with real commits (`TransactionTestCase`, or `ProcessScenario` alone)
 
 - The code under test reads the result of a callback in the same call. An example is a view that answers with it.
 - The test uses `assert_callbacks_ran` or `assert_failure_callbacks_ran`.
+- The test checks the side effects of a transition that a callback starts.
 - The test checks a commit, a rollback or what another connection reads.
 
 A scenario class that also extends `TestCase` follows the `TestCase` rule.
+Its tracking does not see a callback that a capture runs, or a transition that such a callback starts.
+So `assert_side_effects_not_ran` passes for that transition, even when its side effects ran.
+
+A test that expects a callback to leave a value as it was passes without the callback.
+Capture the callbacks in such a test too, so that it still checks the callback.
 
 A background transition is different in inline execution. Its job runs in the caller, and the callbacks of the job run with it.
-They do not wait for a commit.
+They do not wait for a commit. Its `Queued` INFO line waits for a commit, as the end line of a synchronous transition does.
 
 ### An uncompleted row as a fixture
 

@@ -1,4 +1,4 @@
-"""A Django ``TestCase`` runs the callbacks of a transition only when the test asks for them.
+"""A Django ``TestCase`` runs the callbacks of a synchronous transition only inside a capture.
 
 Django never commits the transaction that wraps a ``TestCase`` test. A callback
 waits for a commit, so the test captures the registered functions and runs them.
