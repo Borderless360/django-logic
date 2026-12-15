@@ -1,6 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [26.12.15] — 2026-12-15
+
+This release changes how tests behave. It adds no migration and no setting. A deployed application behaves as before.
+The [upgrade guide](docs/upgrading.md) gives the corrections for the tests of an application.
+
+### Tests
 
 - A Django `TestCase` ran the callbacks of a synchronous transition at once after `enable_sync()` (#456).
   A deployed application runs them when the outer transaction commits. So such a test did not follow the rule of the application.

@@ -7,7 +7,7 @@ Use [the 6.1.2 guide](https://github.com/Borderless360/django-logic/blob/v6.1.2/
 The migrations of the job table apply in the forward direction only.
 Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
 
-## From 26.12.11
+## From 26.12.11 to 26.12.15
 
 This release adds no migration and no setting. It changes how tests behave. A deployed application behaves as before.
 
