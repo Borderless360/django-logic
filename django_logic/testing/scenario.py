@@ -224,7 +224,7 @@ class ProcessScenario(ScenarioAssertions, TransactionTestCase):
                 'Use expect_raises=<exception type> for a side effect of the action that this call runs. '
                 'Its error reaches the caller, also when a background transition runs inline. '
                 'Use expect_raises=False only when no exception reaches the caller. '
-                'For example, a callback starts the transition that fails, or fail_with is a Defer.'
+                'For example, a callback starts the transition that fails, or fail_with is a Defer in a background transition.'
             )
 
     @staticmethod

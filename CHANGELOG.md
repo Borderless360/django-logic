@@ -21,7 +21,7 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
   Migration 0017 stops `migrate` when an unfinished job has an incomplete identity, and its message names release 4.3.2.
   The table now starts with one SQL check that counts the unfinished jobs. The count must be 0.
   Every process of the old release must also stop before `migrate`, because the newest release does not share a state lock with it.
-  The staged path through 4.3.2 and 6.1.2 stays for a deployment that cannot reach 0.
+  The staged path through 4.3.2 and 6.1.2 stays for a deployment whose count cannot reach 0.
   An installed version from 6.0.0 needs neither step.
 - The code changes of an old project were in two changelog files and in the guide of the 6.1.2 tag.
   The guide now lists them by the version that a project comes from, from 0.16.0 to 6.0.0.
@@ -34,7 +34,7 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
 - Six of nine agents had a failing test run on `expect_raises`. Four of them chose `expect_raises=False` first.
   The error texts and two docstrings gave `False` as an equal choice. It is not.
   The error of a side effect reaches the caller of its action, also when a background transition runs inline.
-  `False` fits a failure that a callback contains, and an injected `Defer`.
+  `False` fits a failure that a callback contains, and a `Defer` that a test injects into a background transition.
   The `ValueError` for an injected failure, the failure of `assert_not_raised` and the docstrings of `transition()` and `background_transition()` now say so.
   The failures of `assert_not_raised` and of an error that the test did not expect name `expect_raises=<exception type>` with the type that the test met.
   The helpers behave as before. A test that matches an old text must change.
@@ -53,7 +53,9 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
   The README gave the rule three times in three wordings, far from the first permissions example.
   Two agents then set `permissions_class = StrictPermissions`. That class refuses every call with no user, for every action of the process.
   The README now gives the rule once in full, next to the first permissions example, with the effect of `StrictPermissions`.
-- The README now has a test example for a failure, and the retry defaults as numbers: 5 attempts, 2 minutes apart.
+- The README had no test example for a failure, and it gave the retry defaults as setting names only.
+  Three of the four agents that adopted the library asked for the numbers.
+  The README now has the example and the numbers: 5 attempts, 2 minutes apart.
 - The first worker command served queues that a first project does not use. It now serves the default queue `django_logic`.
 - The sentence "Configure the database below." had no section below it. It no longer exists.
 - One relative link did not work on PyPI. It is now an absolute link.

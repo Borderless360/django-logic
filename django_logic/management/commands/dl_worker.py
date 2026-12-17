@@ -66,7 +66,7 @@ class Command(BaseCommand):
         self.stdout.write(
             f"dl_worker starts: queues={','.join(queues)}, attempts at a time={concurrency}. "
             f"It writes its other lines to the logger {logger.name!r}. "
-            "Add a LOGGING entry for that logger to read its INFO lines."
+            "If its INFO lines do not appear, add a LOGGING entry for that logger."
         )
         # A redirected standard output keeps the line in a buffer. Flush it, so that an operator
         # reads it while the worker runs and no job process inherits it.
