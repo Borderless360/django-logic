@@ -105,6 +105,18 @@ class ExpectRaisesMismatchTests(ProcessScenario):
         self.assertIn('ValueError', message)
         self.assertIn('KeyError', message)
 
+    def test_an_error_that_the_test_did_not_expect_names_the_option_for_it(self):
+        widget = self.create_instance(status='draft')
+        with self.assertRaises(AssertionError) as raised:
+            self.transition(widget, 'capture_fail')
+        message = str(raised.exception)
+        self.assertIn('raised unexpectedly: ValueError', message)
+        self.assertIn('pass expect_raises=ValueError.', message)
+
+
+# The error text must name the value that applies to a side effect of the action.
+_EXCEPTION_TYPE_FOR_A_SIDE_EFFECT = 'Use expect_raises=<exception type> for a side effect of the action that this call runs.'
+
 
 class InjectedFailureExpectationTests(ProcessScenario):
     process_class = WidgetProcess
@@ -119,11 +131,25 @@ class InjectedFailureExpectationTests(ProcessScenario):
                               {'fail_side_effect': 'bg_ok', 'expect_raises': None}):
                 with self.subTest(action=action, injection=injection):
                     widget = self.create_instance(status='draft')
-                    with self.assertRaisesMessage(ValueError, 'require expect_raises='):
+                    with self.assertRaisesMessage(ValueError, _EXCEPTION_TYPE_FOR_A_SIDE_EFFECT) as raised:
                         method(widget, action, **injection)
+                    self.assertIn('expect_raises=False only when no exception reaches the caller', str(raised.exception))
                     self.assert_state(widget, 'draft')
                     self.assertFalse(TransitionMessage.objects.exists())
                     self.assertEqual(widget.se_log, '')
+
+    def test_false_for_a_side_effect_of_an_inline_background_transition_names_the_exception_type(self):
+        widget = self.create_instance(status='draft')
+        with self.assertRaises(AssertionError) as raised:
+            self.background_transition(
+                widget, 'fulfil', fail_side_effect='bg_ok',
+                fail_with=ConnectionError('courier down'), expect_raises=False)
+        message = str(raised.exception)
+        self.assertIn('ConnectionError reached the caller: courier down', message)
+        self.assertIn('also when a background transition runs inline', message)
+        self.assertIn('pass expect_raises=ConnectionError.', message)
+        # The attempt ran and recorded its error before the test failed.
+        self.assert_error_count(widget, 1)
 
     def test_missing_retry_expectation_does_not_run_another_attempt(self):
         widget = self.create_instance(status='draft')
@@ -132,7 +158,7 @@ class InjectedFailureExpectationTests(ProcessScenario):
             fail_with=ValueError('first attempt failed'), expect_raises=ValueError)
         row = TransitionMessage.objects.get()
         attempts = row.start_attempt_count
-        with self.assertRaisesMessage(ValueError, 'require expect_raises='):
+        with self.assertRaisesMessage(ValueError, _EXCEPTION_TYPE_FOR_A_SIDE_EFFECT):
             self.retry_transition(widget, fail_side_effect='bg_ok')
         row.refresh_from_db()
         self.assertEqual(row.start_attempt_count, attempts)

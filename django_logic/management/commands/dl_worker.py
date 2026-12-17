@@ -1,6 +1,6 @@
 """Run a pull worker: claim rows from the database and execute them.
 
-    python manage.py dl_worker --queues django_logic.critical,django_logic.fast
+    python manage.py dl_worker --queues django_logic
 
 One process per SLA group. ``--concurrency`` says how many attempts the
 process runs at a time. The loop also runs maintenance (stuck
@@ -16,6 +16,7 @@ from django.db import connection
 
 from django_logic import conf
 from django_logic.background.pull import run_worker
+from django_logic.logger import logger
 
 
 def validate_worker_database():
@@ -62,6 +63,21 @@ class Command(BaseCommand):
         concurrency = options['concurrency']
         if concurrency < 1:
             raise CommandError('--concurrency must be 1 or more.')
+        try:
+            self.stdout.write(
+                f"dl_worker starts: queues={','.join(queues)}, attempts at a time={concurrency}. "
+                f"It writes its other lines to the logger {logger.name!r}. "
+                "If its INFO lines do not appear, add a LOGGING entry for that logger."
+            )
+            # A redirected standard output keeps the line in a buffer. Flush it, so that an operator
+            # reads it while the worker runs.
+            self.stdout.flush()
+        except Exception as error:
+            # Standard output can be closed, full, or a pipe that no process reads. The worker starts all the same.
+            logger.warning(
+                'dl_worker could not print its start line on standard output (%s: %s). The worker runs. '
+                'Check where its standard output goes.', type(error).__name__, error,
+            )
         stop = []
         signal.signal(signal.SIGTERM, lambda *_: stop.append(True))
         run_worker(queues, forever=True, concurrency=concurrency, stop_requested=lambda: bool(stop))

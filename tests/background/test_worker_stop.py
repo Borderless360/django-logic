@@ -3,6 +3,7 @@
 A platform sends SIGTERM before it replaces a worker. Heroku sends it to every
 process of the dyno. Kubernetes sends it to the worker process only.
 """
+from io import StringIO
 import os
 from pathlib import Path
 import signal
@@ -72,7 +73,8 @@ class WorkerStopTests(TransactionTestCase):
             os.setsid()
             status = 1
             try:
-                call_command('dl_worker', queues=_QUEUE, concurrency=1)
+                # The start line goes to its own stream. This process holds a copy of the output buffer of the test run.
+                call_command('dl_worker', queues=_QUEUE, concurrency=1, stdout=StringIO())
                 status = 0
             finally:
                 os._exit(status)

@@ -33,7 +33,7 @@ order.process.approve(user=operator)
 
 Create the record and validate form input before calling a transition.
 
-1. Pass `user` when a person acts. The default permission class treats a call without a user as a system call.
+1. Pass `user` when a person acts. A call with no user is a system call: it skips every permission.
 2. An ordinary `save()` preserves a bound state field on an existing record. For a deliberate correction, name the field in `update_fields`.
 3. A worker can repeat a background side effect. Use a saved receipt or an idempotency key for external requests.
 
@@ -52,11 +52,15 @@ Create the record and validate form input before calling a transition.
 
 ## Install
 
-This guide describes **26.12.15**. See the [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) for its changes.
+This guide describes **26.12.17**. See the [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) for its changes.
 
 ```bash
 pip install "django-logic[postgres]"
 ```
+
+Since 26.12.11, a version number gives the UTC date of the release: 26.12.11 is 11 December 2026.
+A release can change the interface, so pin an exact version.
+The [upgrade guide](https://github.com/Borderless360/django-logic/blob/master/docs/upgrading.md) gives the steps for each release.
 
 Add one entry to `INSTALLED_APPS` and create the table:
 
@@ -69,7 +73,7 @@ INSTALLED_APPS = [
 
 That one entry is the whole library: the `TransitionMessage` table and
 its migrations, the `dl_worker` and `dl_transitions` commands, and every
-system check. Configure the database below.
+system check.
 
 Synchronous-only applications use the same installed app and migrations.
 
@@ -152,7 +156,13 @@ Each declaration option has one purpose:
 - `conditions` — functions that answer True or False. Every one must answer
   True, or the transition is not available.
 - `permissions` — functions that answer whether this user may run the
-  transition. They receive `user`.
+  transition. They receive `user`. A call with no user is a system call: it
+  skips every permission. So `order.process.approve()` does not call
+  `is_staff_member`. Pass `user=` wherever a person acts.
+  To refuse a call with no user, set `permissions_class = StrictPermissions`
+  on the process. Import it from `django_logic.commands`. That process then
+  refuses every call with no user, for every action. Its tests, commands and
+  automation must pass `user=` too.
 - `side_effects` — the work of the transition. It runs before the object
   reaches the target state. A failure stops the state change, and django-logic
   writes `failed_state` when you declare one.
@@ -199,12 +209,11 @@ Transition(
 )
 ```
 
-`permissions` treat a call with no user as permitted. When one action name
-is split across nested processes by who is asking, give the person's
-branch `permissions_class = StrictPermissions` (refuses a call with no
-user) and the automation branch `permissions_class = NoUserPermissions`
-(refuses a call with one), both from `django_logic.commands`, so no
-caller matches two branches.
+Nested processes can split one action name by who is asking. Give the
+person's branch `permissions_class = StrictPermissions` and the automation
+branch `permissions_class = NoUserPermissions`, both from
+`django_logic.commands`. `NoUserPermissions` refuses a call with a user, so
+no caller matches two branches.
 
 ## Bind the model to the process
 
@@ -257,8 +266,8 @@ for reserved names and the temporary `context` dictionary shared by hooks.
 
 - The accessor is the process class's `process_name`. It is `process` by
   default.
-- Pass `user=` in a request handler. A call without `user=` is a system call,
-  and it skips every permission check.
+- Pass `user=` in a request handler. A call with no user is a system call: it
+  skips every permission.
 - Never pass the request. A transition refuses `request=` at the call:
   side effects and callbacks accept `fn(instance, **kwargs)` and can run on a worker.
   Conditions receive `instance`; permissions receive `instance, user`. Neither receives business arguments. Resolve what a hook needs in the
@@ -292,7 +301,24 @@ class TestOrderFulfilment(ProcessScenario):
         self.background_transition(order, 'fulfil')
         self.assert_state(order, 'fulfilled')
         self.assert_side_effects_ran(['book_courier'])
+
+    def test_courier_failure_is_recorded(self):
+        order = self.create_instance(status='approved')
+        self.background_transition(
+            order, 'fulfil',
+            fail_side_effect='book_courier',
+            fail_with=ConnectionError('courier down'),
+            expect_raises=ConnectionError,
+        )
+        self.assert_state(order, 'fulfilling')
+        self.assert_error_recorded(order, 'courier down')
+        self.assert_error_count(order, 1)
 ```
+
+`fail_side_effect` makes the named side effect raise `fail_with`.
+The error of a side effect reaches the caller, also when a background transition runs inline.
+So `expect_raises` names the exception type. `expect_raises=False` fits a failure that a callback contains.
+The job keeps its other attempts, so the order stays in `fulfilling`.
 
 For deployment-wide inline tests, call `django_logic.conf.enable_sync()` in test settings and set
 `DJANGO_LOGIC['BACKGROUND_EXECUTION'] = 'sync'`. Boot refuses that setting without the explicit opt-in.
@@ -337,9 +363,9 @@ The call writes `in_progress_state` and one `TransitionMessage` row in a single
 transaction, then returns. By default, a worker runs the side-effects and
 writes the target state in one transaction. A failed attempt rolls back
 its own database writes and becomes claimable again after
-`TRANSITION_MESSAGE_RETRY_MINUTES`. After `TRANSITION_MESSAGE_MAX_ERRORS`
-attempts django-logic writes `failed_state`, runs `failure_callbacks` and
-completes the row.
+`TRANSITION_MESSAGE_RETRY_MINUTES`, which is 2 minutes by default. After
+`TRANSITION_MESSAGE_MAX_ERRORS` attempts, 5 by default, django-logic writes
+`failed_state`, runs `failure_callbacks` and completes the row.
 
 `in_progress_state` is available only on background transitions with a target.
 Several transitions may share it; each saved job records its exact transition.
@@ -364,7 +390,7 @@ The worker completes the job as `superseded` and skips its side effects.
   exception type you do not own, list it in `no_retry_on=(CustomsRefusal,)`.
 - Use `record_failure=fn` when a failed job must save a business reason or call
   an explicit failure action. Its database changes commit with the failed job,
-  including recovery after a worker stops. See [required failure records](docs/background-jobs.md#required-failure-records).
+  including recovery after a worker stops. See [required failure records](https://github.com/Borderless360/django-logic/blob/master/docs/background-jobs.md#required-failure-records).
 - While a row is uncompleted, a second background transition on the same
   instance and process raises `AlreadyInProgress`, and a synchronous transition
   on it raises `TransitionTemporarilyUnavailable`. When no worker retries the
@@ -375,12 +401,25 @@ The worker completes the job as `superseded` and skips its side effects.
 
 ## Run the workers
 
-One `dl_worker` process serves one group of queues.
+One `dl_worker` process serves the queues that `--queues` names. The option is required.
+A transition without `queue=` uses the queue `django_logic`:
+
+```bash
+python manage.py dl_worker --queues django_logic
+```
+
+A job waits until a worker serves its queue. The `fulfil` example above declares `queue='django_logic.critical'`.
+Give each group of queues its own worker:
 
 ```bash
 python manage.py dl_worker --queues django_logic.critical,django_logic.fast
 python manage.py dl_worker --queues django_logic.slow --concurrency=4
 ```
+
+The worker prints one start line on standard output.
+It writes every other line to the logger `django-logic` or to its child `django-logic.transition`.
+With the default logging of Django, only the warnings and errors of these loggers appear.
+See [logging](https://github.com/Borderless360/django-logic/blob/master/docs/logger.md#configure-them) for the `LOGGING` entry that shows the INFO lines.
 
 If logging or telemetry buffers reports, configure
 `DJANGO_LOGIC['JOB_PROCESS_FINISH']` with an application function's dotted path.
@@ -393,6 +432,8 @@ is 1. Each attempt runs in its own job process and holds a database connection.
 See [running workers](https://github.com/Borderless360/django-logic/blob/master/docs/workers.md) for deployment size, queue diagnostics, retry commands and maintenance.
 
 ## More documentation
+
+The guides are also inside the installed package, in the folder `django_logic/docs/`, and that copy matches the installed version.
 
 - [API and settings reference](https://github.com/Borderless360/django-logic/blob/master/docs/reference.md) — declarations, imports and configuration.
 - [Background jobs](https://github.com/Borderless360/django-logic/blob/master/docs/background-jobs.md) — accepted inputs, required work, fairness and deferral.
@@ -410,8 +451,7 @@ See [running workers](https://github.com/Borderless360/django-logic/blob/master/
   that runs for a long time.
 - [Interactive and automatic requests](https://github.com/Borderless360/django-logic/blob/master/docs/recipes/interactive-and-automatic.md) — shared business functions with separate worker queues.
 - [Logging](https://github.com/Borderless360/django-logic/blob/master/docs/logger.md) — the loggers and the events they write.
-- [Changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) — what each release changed, and every upgrade
-  step.
+- [Changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) — what each release changed.
 
 ## Contributing
 

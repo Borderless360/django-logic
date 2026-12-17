@@ -105,15 +105,16 @@ class ProcessScenario(ScenarioAssertions, TransactionTestCase):
                    fail_with=None, expect_raises=None, **kwargs):
         """Run a synchronous transition through the normal process entrypoint.
 
-        ``expect_raises`` pins the caller-boundary contract:
+        ``expect_raises`` says what the caller of the action receives:
 
-        * an exception type (or tuple) — assert that exception PROPAGATED to
-          the caller (the SideEffects re-raise contract). Works for both an
-          injected failure and a hook that genuinely raises.
-        * ``False`` — assert NO exception propagated even though a failure
-          occurred (the callback contract).
-        * ``None`` (default) — assert that no exception reached the caller.
-          Injected failures require an explicit exception type or ``False``.
+        * an exception type, or a tuple of types — this exception reaches the
+          caller. Use it for a side effect of this action. The error of such
+          a side effect always reaches the caller, injected or not.
+        * ``False`` — something fails, and no exception reaches the caller.
+          Use it when a callback contains the failure: a callback raises, or
+          a callback starts the transition that fails.
+        * ``None`` (default) — no exception reaches the caller.
+          An injected failure needs an exception type or ``False``.
         """
         return self._drive(instance, action, background=False,
                            fail_side_effect=fail_side_effect, fail_with=fail_with,
@@ -123,10 +124,13 @@ class ProcessScenario(ScenarioAssertions, TransactionTestCase):
                              fail_with=None, expect_raises=None, **kwargs):
         """Submit a BackgroundTransition and run it inline.
 
-        ``fail_side_effect`` / ``fail_with`` make the named side-effect raise,
-        exercising the real failure path. ``expect_raises`` pins the
-        caller-boundary contract exactly as for :meth:`transition`; an injected
-        failure requires an explicit exception type or ``False``."""
+        ``fail_side_effect`` and ``fail_with`` make the named side effect
+        raise, so the real failure path runs. ``expect_raises`` means the same
+        as for :meth:`transition`. The inline run records the error of a side
+        effect on the job and then raises it to the caller. So pass the
+        exception type for a side effect of this action. ``False`` fits a
+        failure that a callback contains. It also fits ``fail_with=Defer(...)``,
+        which saves a wait and raises nothing."""
         return self._drive(instance, action, background=True,
                            fail_side_effect=fail_side_effect, fail_with=fail_with,
                            expect_raises=expect_raises, kwargs=kwargs)
@@ -216,9 +220,11 @@ class ProcessScenario(ScenarioAssertions, TransactionTestCase):
         if ((fail_side_effect is not None or fail_with is not None)
                 and expect_raises is None):
             raise ValueError(
-                'Injected failures require expect_raises=<exception type> when '
-                'the caller should receive the error, or expect_raises=False '
-                'when the transition should contain it.'
+                'An injected failure needs expect_raises. '
+                'Use expect_raises=<exception type> for a side effect of the action that this call runs. '
+                'Its error reaches the caller, also when a background transition runs inline. '
+                'Use expect_raises=False only when no exception reaches the caller. '
+                'For example, a callback starts the transition that fails, or fail_with is a Defer in a background transition.'
             )
 
     @staticmethod
@@ -256,13 +262,15 @@ class ProcessScenario(ScenarioAssertions, TransactionTestCase):
         elif expect_raises is False:
             if raised is not None:
                 self._record(label, 'FAILED',
-                             f'{type(raised).__name__} propagated (expected swallow)')
+                             f'{type(raised).__name__} reached the caller (expected no exception)')
             self.assert_not_raised()
         else:
             if raised is not None:
                 self._record(label, 'FAILED', f'{type(raised).__name__}: {raised}')
                 self._fail(f'{label} raised unexpectedly: '
-                           f'{type(raised).__name__}: {raised}', instance=instance)
+                           f'{type(raised).__name__}: {raised}\n'
+                           f'  If the test expects this error, pass '
+                           f'expect_raises={type(raised).__name__}.', instance=instance)
         # Confirm that the selected hook was reached, rather than a different
         # hook raising the expected exception first.
         if (tracker.requested_fail_side_effect is not None

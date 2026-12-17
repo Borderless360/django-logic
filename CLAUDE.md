@@ -1,6 +1,6 @@
 # django-logic — guidance for AI assistants
 
-This repository contains Django Logic, a declarative workflow library.
+This repository contains Django Logic, which gives a Django app a business logic layer.
 Read [README.md](README.md) for declarations and supported deployment settings.
 This file records contribution rules and reliability decisions.
 
