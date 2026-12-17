@@ -1,8 +1,65 @@
 # Upgrading
 
-This guide covers an upgrade from 6.0.0 or later. From an older version, upgrade to 6.1.2 first.
-The guide of a release tag gives the steps for the versions before it.
-Use [the 6.1.2 guide](https://github.com/Borderless360/django-logic/blob/v6.1.2/docs/upgrading.md) for those steps.
+## Steps for the installed version
+
+Find the installed version in the table. The first row applies to every version before 6.0.0.
+
+| Installed version | Steps |
+| --- | --- |
+| Every version before 6.0.0, do this first | Stop the code that submits background transitions. Let the workers finish every job. Run the check below: the count must be 0. Then stop the workers and every other process of the old release. |
+| 1.0.0 or later | Make the code changes of the list below. Install the newest release. Run `migrate` once. Start the processes of the newest release. |
+| 0.4.0 to 0.17.2 | Make the code changes of the list below. Install 3.2.0 and run `migrate` once. Then follow the row for 1.0.0 or later. |
+| The workers cannot stop until the count is 0 | Use the staged path: install 4.3.2, then 6.1.2, then the newest release. Run `migrate` after each install. [The 6.1.2 guide](https://github.com/Borderless360/django-logic/blob/v6.1.2/docs/upgrading.md) gives the steps of each stage. A database from 0.4.0 to 0.17.2 runs `migrate` with 3.2.0 before 4.3.2. |
+
+The check counts the unfinished jobs:
+
+```sql
+SELECT count(*) FROM django_logic_background_transitionmessage WHERE NOT is_completed;
+```
+
+The count must be 0 for two reasons:
+
+- Releases 0.5.0 to 5.3.1 save a date, a `Decimal` or a UUID argument of a job as a dictionary with the key `__dl_type__`.
+  Release 6.1.2 refuses a job with that key. The newest release has no code for the key.
+  Its worker gives the dictionary to the side effect in place of the value, and the job can complete with wrong data.
+- Migration 0017 refuses an unfinished job whose saved identity is incomplete or no longer matches the code.
+  `migrate` then stops with the earlier migrations applied. Its message names release 4.3.2, which a direct upgrade does not install.
+
+When a job does not finish, do not upgrade yet. Resolve the job with the installed version: correct its cause and let a worker finish it.
+Do not mark a job as completed only to reach 0.
+
+Do not run a process of the old release after `migrate`. Releases before 5.2.0 keep the state lock in the cache.
+Releases 5.2.0 to 5.3.1 keep it in tables that migration 0023 removes.
+An old process then fails, or it shares no lock with a process of the newest release.
+
+An installed version from 6.0.0 does not need the first row. Workers and producers of 6.x can run together with the newest release.
+
+This table replaces every baseline that an older guide or changelog entry names.
+
+### Code changes by the version you come from
+
+An entry applies when the installed version is before the release that the entry names.
+
+- **Before 0.16.0.** The library no longer uses Celery. Remove the Celery worker, Celery beat and the import of `beat_schedule`.
+  Run `python manage.py dl_worker --queues <names>` with the queues of your declarations. The worker runs maintenance itself, so nothing needs a schedule.
+  Set `BACKGROUND_EXECUTION` to `'pull'`, or remove the key. Remove `STARTER_QUEUE`.
+  `celery worker -l info` printed the INFO lines of the application. `dl_worker` sets up no logging.
+  Add a `LOGGING` setting, or those lines do not appear. See [logging](logger.md#configure-them).
+- **Before 0.17.0.** Test settings that set `BACKGROUND_EXECUTION` to `'sync'` call `django_logic.conf.enable_sync()` first.
+- **Before 1.0.0.** `Action` and `BackgroundAction` no longer exist. Declare a `Transition` or a `BackgroundTransition` with no `target`.
+  Such a `Transition` takes the state lock, which an `Action` did not.
+- **Before 1.1.0.** `INSTALLED_APPS` holds `'django_logic'` only. Remove `'django_logic.background'`. The app label and the table name stay.
+- **Before 4.0.0.** `ProcessScenario.assert_state_trace` no longer exists, and it has no replacement. Assert the state after each step with `assert_state`.
+- **Before 5.0.0.** A test that injects a failure passes `expect_raises`. Give the exception type for a side effect of the action that the test runs.
+  `next_transition` and `BackgroundEffect` no longer exist. [The 6.1.2 guide](https://github.com/Borderless360/django-logic/blob/v6.1.2/docs/upgrading.md) gives the steps in its section for version 5.
+- **Before 6.0.0.** `LOCK_TIMEOUT` no longer exists. Pass plain JSON in job arguments: give a date, a `Decimal` or a UUID as text.
+  `DatabaseTransition` and `submission_context` no longer exist. The 6.1.2 guide gives the steps in its section for 6.0.
+- **Before 6.0.0, after the upgrade.** The library no longer uses the Django cache. The state lock left the cache in 5.2.0, and the report of worker presence left it in 6.0.0.
+  Remove the Redis cache setting and the `redis` package when nothing else uses them.
+  Do this last. Releases 3.2.0 and 4.3.2 keep the state lock in the cache, and their system check refuses a cache that is not shared.
+
+The list is not complete. The [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) and the [changelog before version 4](https://github.com/Borderless360/django-logic/blob/master/docs/history/CHANGELOG-pre-4.md) give every removed name.
+The sections below give the changes of each release after 6.1.2. They apply to every upgrade.
 
 The migrations of the job table apply in the forward direction only.
 Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.

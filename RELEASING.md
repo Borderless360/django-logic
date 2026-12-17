@@ -13,6 +13,7 @@ Branch pushes do not publish packages.
    If another release merges first, run the command against the updated changelog
    before merging yours.
 2. Move the changelog's unreleased entries into a dated version section.
+   A release that changes an upgrade step also updates the table at the top of `docs/upgrading.md`.
 3. Run `python tests/manage.py test`, including metadata consistency checks.
    Run the PostgreSQL checks used by CI as well.
 4. A release maintainer runs each consumer's validation against the candidate source,

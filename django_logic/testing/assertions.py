@@ -300,18 +300,22 @@ class ScenarioAssertions:
                             detail=f'{type(raised).__name__}: {raised}')
 
     def assert_not_raised(self):
-        """Assert the last drive did NOT propagate an exception to the caller
-        — the swallow contract (callbacks). A regression
-        that starts re-raising a best-effort
-        failure makes this assertion fail."""
+        """Assert that no exception reached the caller in the last drive.
+
+        This is the rule for callbacks: the library logs their error and does
+        not raise it. The error of a side effect reaches the caller. A test of
+        that failure passes ``expect_raises=<exception type>`` instead."""
         raised = self._last_raised
         if raised is not None:
             self._record_assert('assert_not_raised', ok=False,
                                 detail=f'{type(raised).__name__}: {raised}')
             self._fail(
-                f'Expected the failure to be swallowed at the caller boundary, '
-                f'but {type(raised).__name__} propagated to the caller: '
-                f'{raised}.')
+                f'Expected no exception at the caller, but '
+                f'{type(raised).__name__} reached the caller: {raised}\n'
+                f'  The error of a side effect reaches the caller, also when a '
+                f'background transition runs inline.\n'
+                f'  If the test expects this error, pass '
+                f'expect_raises={type(raised).__name__}.')
         self._record_assert('assert_not_raised', ok=True)
 
 
