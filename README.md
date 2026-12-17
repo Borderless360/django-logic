@@ -416,6 +416,11 @@ python manage.py dl_worker --queues django_logic.critical,django_logic.fast
 python manage.py dl_worker --queues django_logic.slow --concurrency=4
 ```
 
+The worker prints one start line on standard output.
+It writes every other line to the logger `django-logic` or to its child `django-logic.transition`.
+With the default logging of Django, only the warnings and errors of these loggers appear.
+See [logging](https://github.com/Borderless360/django-logic/blob/master/docs/logger.md#configure-them) for the `LOGGING` entry that shows the INFO lines.
+
 If logging or telemetry buffers reports, configure
 `DJANGO_LOGIC['JOB_PROCESS_FINISH']` with an application function's dotted path.
 The function sends this job process's reports before exit, with a separate

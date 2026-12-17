@@ -1,4 +1,5 @@
 """Worker startup checks its operating system and PostgreSQL driver."""
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -8,6 +9,14 @@ from django.test import SimpleTestCase
 
 from django_logic.management.commands import dl_worker
 from django_logic.management.commands.dl_worker import validate_worker_database
+
+
+class _CountsFlushes(StringIO):
+    flushes = 0
+
+    def flush(self):
+        self.flushes += 1
+        super().flush()
 
 
 class WorkerRequirementTests(SimpleTestCase):
@@ -31,14 +40,26 @@ class WorkerRequirementTests(SimpleTestCase):
                     run_worker.assert_not_called()
 
     def test_linux_command_checks_database_and_starts_worker(self):
+        output = _CountsFlushes()
+        output_at_worker_start = []
         with patch.object(dl_worker, 'sys', SimpleNamespace(platform='linux')), \
                 patch.object(dl_worker.Command, 'check') as check, \
                 patch.object(dl_worker.conf, 'background_execution', return_value=dl_worker.conf.EXECUTION_PULL), \
                 patch.object(dl_worker, 'validate_worker_database') as validate_database, \
                 patch.object(dl_worker.signal, 'signal') as set_signal, \
                 patch.object(dl_worker, 'run_worker') as run_worker:
-            call_command('dl_worker', queues='critical,fast', concurrency=2, skip_checks=False)
+            run_worker.side_effect = lambda *args, **kwargs: output_at_worker_start.append(
+                (output.getvalue(), output.flushes))
+            call_command('dl_worker', queues='critical,fast', concurrency=2, skip_checks=False, stdout=output)
 
+        start_line = (
+            "dl_worker starts: queues=critical,fast, attempts at a time=2. "
+            "It writes its other lines to the logger 'django-logic'. "
+            "Add a LOGGING entry for that logger to read its INFO lines.\n"
+        )
+        # One flushed line reaches standard output before the worker takes a job. A redirected output needs the flush.
+        self.assertEqual(output_at_worker_start, [(start_line, 1)])
+        self.assertEqual(output.getvalue(), start_line)
         check.assert_called_once()
         validate_database.assert_called_once_with()
         run_worker.assert_called_once()
