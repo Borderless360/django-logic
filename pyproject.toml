@@ -52,6 +52,10 @@ Repository = "https://github.com/Borderless360/django-logic"
 [tool.setuptools.packages.find]
 include = ["django_logic*"]
 
+# django_logic/docs is a symlink to docs/. The installed package holds the guides of its own version.
+[tool.setuptools.package-data]
+django_logic = ["docs/*.md", "docs/recipes/*.md"]
+
 [tool.coverage.run]
 source = ["django_logic"]
 

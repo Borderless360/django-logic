@@ -146,6 +146,15 @@ class MetadataDriftTests(unittest.TestCase):
     def test_readme_version_matches_package(self):
         self.assertIn(f"**{self.project['version']}**", self.readme_text)
 
+    def test_the_package_holds_the_guides_and_not_the_history_folder(self):
+        # django_logic/docs is a link to docs/. Without the link the patterns match nothing, and the build gives no error.
+        package = REPO_ROOT / 'django_logic'
+        patterns = self.pyproject['tool']['setuptools']['package-data']['django_logic']
+        packaged = {path.relative_to(package).as_posix() for pattern in patterns for path in package.glob(pattern)}
+        self.assertLessEqual({'docs/upgrading.md', 'docs/TESTING_GUIDE.md', 'docs/recipes/long-jobs.md'}, packaged)
+        self.assertEqual([name for name in sorted(packaged) if 'history' in name], [])
+        self.assertEqual([pattern for pattern in patterns if 'history' in pattern or '**' in pattern], [])
+
     def test_postgresql_matrix_covers_supported_django_versions(self):
         workflow = (REPO_ROOT / '.github/workflows/stability.yml').read_text()
         matrix = re.search(r'django: \[(.*?)\]', workflow).group(1)

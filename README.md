@@ -433,6 +433,8 @@ See [running workers](https://github.com/Borderless360/django-logic/blob/master/
 
 ## More documentation
 
+The guides are also inside the installed package, in the folder `django_logic/docs/`, and that copy matches the installed version.
+
 - [API and settings reference](https://github.com/Borderless360/django-logic/blob/master/docs/reference.md) — declarations, imports and configuration.
 - [Background jobs](https://github.com/Borderless360/django-logic/blob/master/docs/background-jobs.md) — accepted inputs, required work, fairness and deferral.
 - [Locks and transactions](https://github.com/Borderless360/django-logic/blob/master/docs/transactions.md) — database changes, callbacks and external requests.
