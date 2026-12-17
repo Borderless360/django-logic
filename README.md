@@ -451,8 +451,7 @@ The guides are also inside the installed package, in the folder `django_logic/do
   that runs for a long time.
 - [Interactive and automatic requests](https://github.com/Borderless360/django-logic/blob/master/docs/recipes/interactive-and-automatic.md) — shared business functions with separate worker queues.
 - [Logging](https://github.com/Borderless360/django-logic/blob/master/docs/logger.md) — the loggers and the events they write.
-- [Changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) — what each release changed, and every upgrade
-  step.
+- [Changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) — what each release changed.
 
 ## Contributing
 

@@ -16,7 +16,7 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
   A database from 0.4.0 to 0.17.2 needs one `migrate` with 3.2.0 first.
   The table replaces every baseline that an older guide or changelog entry names.
 - A direct upgrade from a release before 6.0.0 is safe only when no job is unfinished. The guide had no check for that.
-  Releases 0.5.0 to 5.3.1 save a date, a `Decimal` or a UUID argument of a job as a dictionary with the key `__dl_type__`.
+  Releases 0.5.0 to 5.3.1 save a date, a time, a `Decimal`, a UUID, a tuple or a set argument of a job as a dictionary with the key `__dl_type__`.
   Release 6.1.2 refuses such a job. Since 26.12.11 the library has no code for the key, so the side effect gets the dictionary.
   Migration 0017 stops `migrate` when an unfinished job has an incomplete identity, and its message names release 4.3.2.
   The table now starts with one SQL check that counts the unfinished jobs. The count must be 0.
@@ -46,6 +46,7 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
   Five of nine agents met an empty worker log. Two agents that came from `celery worker -l info` lost the INFO lines of their application too.
   `dl_worker` now prints one start line on standard output, after its start checks pass.
   The line gives the queues, the number of attempts at a time and the name of the logger.
+  A worker that cannot print the line writes a warning and starts all the same.
   The README names the logger `django-logic` and links the `LOGGING` entry.
 
 ### README

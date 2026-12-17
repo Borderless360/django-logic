@@ -63,14 +63,21 @@ class Command(BaseCommand):
         concurrency = options['concurrency']
         if concurrency < 1:
             raise CommandError('--concurrency must be 1 or more.')
-        self.stdout.write(
-            f"dl_worker starts: queues={','.join(queues)}, attempts at a time={concurrency}. "
-            f"It writes its other lines to the logger {logger.name!r}. "
-            "If its INFO lines do not appear, add a LOGGING entry for that logger."
-        )
-        # A redirected standard output keeps the line in a buffer. Flush it, so that an operator
-        # reads it while the worker runs and no job process inherits it.
-        self.stdout.flush()
+        try:
+            self.stdout.write(
+                f"dl_worker starts: queues={','.join(queues)}, attempts at a time={concurrency}. "
+                f"It writes its other lines to the logger {logger.name!r}. "
+                "If its INFO lines do not appear, add a LOGGING entry for that logger."
+            )
+            # A redirected standard output keeps the line in a buffer. Flush it, so that an operator
+            # reads it while the worker runs.
+            self.stdout.flush()
+        except Exception as error:
+            # Standard output can be closed, full, or a pipe that no process reads. The worker starts all the same.
+            logger.warning(
+                'dl_worker could not print its start line on standard output (%s: %s). The worker runs. '
+                'Check where its standard output goes.', type(error).__name__, error,
+            )
         stop = []
         signal.signal(signal.SIGTERM, lambda *_: stop.append(True))
         run_worker(queues, forever=True, concurrency=concurrency, stop_requested=lambda: bool(stop))
