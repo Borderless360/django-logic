@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "django-logic"
-version = "26.12.15"
-description = "Declarative business logic & state machines for Django — sync and durable background transitions"
+version = "26.12.17"
+description = "A business logic layer for Django: each operation is a named transition. A background transition saves its job in the same database transaction as the state change, and a built-in worker runs it. No broker."
 readme = "README.md"
 license = { text = "MIT License" }
 authors = [
     { name = "Emil Balashov", email = "emil@borderless360.com" },
     { name = "Andrey Omelyanuk", email = "omelyanukandrey@gmail.com" }
 ]
-keywords = ["django", "fsm", "state-machine", "workflow", "background", "business-logic"]
+keywords = ["django", "fsm", "state-machine", "background", "business-logic"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "License :: OSI Approved :: MIT License",

@@ -64,6 +64,19 @@ The sections below give the changes of each release after 6.1.2. They apply to e
 The migrations of the job table apply in the forward direction only.
 Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
 
+## From 26.12.15 to 26.12.17
+
+This release adds no migration and no setting. Three things change for an application:
+
+- `dl_worker` prints one start line on standard output. The line gives the queues and the number of attempts at a time.
+  A script that reads the standard output of the worker must accept this line. The log lines do not change.
+- Three error texts of the test helpers change. A test that matches an old text must change.
+  The `ValueError` for an injected failure without `expect_raises` no longer starts with `Injected failures require`.
+  The failure of `assert_not_raised`, and of a call with `expect_raises=False`, no longer starts with `Expected the failure to be swallowed`.
+  The failure for an error that the test did not expect keeps `raised unexpectedly` and gets a second line.
+  Each text now names `expect_raises=<exception type>`, which is the value for a side effect of the action that the test runs.
+- The installed package holds the guides in the folder `django_logic/docs/`. They match the installed version.
+
 ## From 26.12.11 to 26.12.15
 
 This release adds no migration and no setting. It changes how tests behave. A deployed application behaves as before.

@@ -1,5 +1,76 @@
 # Changelog
 
+## [26.12.17] — 2026-12-17
+
+This release corrects the guides, the texts of the test helpers and the output of the worker. It adds no migration and no setting.
+Coding agents used release 26.12.15 on 16 December 2026 with no help from a person.
+Four adopted the library from PyPI, five upgraded projects from 0.13.0 and 2.3.1, and three judged the library from the web.
+Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the three changes for an application.
+
+### Upgrade guide
+
+- The guide said "upgrade to 6.1.2 first" and sent the reader to older guides and changelog entries.
+  The five upgrades installed 17 intermediate versions, and 3 of them were necessary.
+  The guide now starts with one table of steps for every installed version.
+  A database from 1.0.0 or later needs one `migrate` with the newest release.
+  A database from 0.4.0 to 0.17.2 needs one `migrate` with 3.2.0 first.
+  The table replaces every baseline that an older guide or changelog entry names.
+- A direct upgrade from a release before 6.0.0 is safe only when no job is unfinished. The guide had no check for that.
+  Releases 0.5.0 to 5.3.1 save a date, a `Decimal` or a UUID argument of a job as a dictionary with the key `__dl_type__`.
+  Release 6.1.2 refuses such a job. From 26.12.11 the library has no code for the key, so the side effect gets the dictionary.
+  Migration 0017 stops `migrate` when an unfinished job has an incomplete identity, and its message names release 4.3.2.
+  The table now starts with one SQL check that counts the unfinished jobs. The count must be 0.
+  Every process of the old release must also stop before `migrate`, because the newest release does not share a state lock with it.
+  The staged path through 4.3.2 and 6.1.2 stays for a deployment that cannot reach 0.
+  An installed version from 6.0.0 needs neither step.
+- The code changes of an old project were in two changelog files and in the guide of the 6.1.2 tag.
+  The guide now lists them by the version that a project comes from, from 0.16.0 to 6.0.0.
+- All five upgraded projects kept Redis and the cache setting. No current guide said that the library makes no cache call.
+  The state lock left the Django cache in 5.2.0, and the report of worker presence left it in 6.0.0.
+  The guide now says when a project can remove the cache setting and the `redis` package.
+
+### Test helpers
+
+- Six of nine agents had a failing test run on `expect_raises`. Four of them chose `expect_raises=False` first.
+  The error texts and two docstrings gave `False` as an equal choice. It is not.
+  The error of a side effect reaches the caller of its action, also when a background transition runs inline.
+  `False` fits a failure that a callback contains, and an injected `Defer`.
+  The `ValueError` for an injected failure, the failure of `assert_not_raised` and the docstrings of `transition()` and `background_transition()` now say so.
+  The failures of `assert_not_raised` and of an error that the test did not expect name `expect_raises=<exception type>` with the type that the test met.
+  The helpers behave as before. A test that matches an old text must change.
+
+### Worker
+
+- `dl_worker` wrote nothing at its start. With the default logging of Django, Python drops the INFO lines of the worker.
+  Five of nine agents met an empty worker log. Two agents that came from `celery worker -l info` lost the INFO lines of their application too.
+  `dl_worker` now prints one start line on standard output, after its start checks pass.
+  The line gives the queues, the number of attempts at a time and the name of the logger.
+  The README names the logger `django-logic` and links the `LOGGING` entry.
+
+### README
+
+- All four agents that adopted the library did not expect that a call with no user skips a permission.
+  The README gave the rule three times in three wordings, far from the first permissions example.
+  Two agents then set `permissions_class = StrictPermissions`. That class refuses every call with no user, for every action of the process.
+  The README now gives the rule once in full, next to the first permissions example, with the effect of `StrictPermissions`.
+- The README now has a test example for a failure, and the retry defaults as numbers: 5 attempts, 2 minutes apart.
+- The first worker command served queues that a first project does not use. It now serves the default queue `django_logic`.
+- The sentence "Configure the database below." had no section below it. It no longer exists.
+- One relative link did not work on PyPI. It is now an absolute link.
+- The README did not say how versions are numbered. It now gives the rule, and it says to pin an exact version.
+
+### Package
+
+- Five of nine agents asked for the guides inside the installed package. Two agents without web access missed facts that only the guides give.
+  The wheel now holds the guides in the folder `django_logic/docs/`. They match the installed version. They add about 45 KB to the wheel.
+  The changelog files stay outside the wheel.
+- The summary on PyPI said "state machines", and the keywords held `workflow`.
+  All three agents that judged the library from the web called it a state machine framework.
+  The summary now uses the words of the README: a business logic layer, whose background transition saves its job with the state change.
+  The keyword `workflow` no longer exists.
+- `CLAUDE.md` called the library a workflow library. It now uses the words of the README.
+- `RELEASING.md` now says that a release which changes an upgrade step updates the table of the upgrade guide.
+
 ## [26.12.15] — 2026-12-15
 
 This release changes how tests behave. It adds no migration and no setting. A deployed application behaves as before.
