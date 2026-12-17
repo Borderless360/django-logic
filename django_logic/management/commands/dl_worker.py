@@ -1,6 +1,6 @@
 """Run a pull worker: claim rows from the database and execute them.
 
-    python manage.py dl_worker --queues django_logic.critical,django_logic.fast
+    python manage.py dl_worker --queues django_logic
 
 One process per SLA group. ``--concurrency`` says how many attempts the
 process runs at a time. The loop also runs maintenance (stuck

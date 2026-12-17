@@ -17,16 +17,16 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
   The table replaces every baseline that an older guide or changelog entry names.
 - A direct upgrade from a release before 6.0.0 is safe only when no job is unfinished. The guide had no check for that.
   Releases 0.5.0 to 5.3.1 save a date, a `Decimal` or a UUID argument of a job as a dictionary with the key `__dl_type__`.
-  Release 6.1.2 refuses such a job. From 26.12.11 the library has no code for the key, so the side effect gets the dictionary.
+  Release 6.1.2 refuses such a job. Since 26.12.11 the library has no code for the key, so the side effect gets the dictionary.
   Migration 0017 stops `migrate` when an unfinished job has an incomplete identity, and its message names release 4.3.2.
   The table now starts with one SQL check that counts the unfinished jobs. The count must be 0.
   Every process of the old release must also stop before `migrate`, because the newest release does not share a state lock with it.
   The staged path through 4.3.2 and 6.1.2 stays for a deployment whose count cannot reach 0.
-  An installed version from 6.0.0 needs neither step.
+  An installed version of 6.0.0 or later needs neither step.
 - The code changes of an old project were in two changelog files and in the guide of the 6.1.2 tag.
   The guide now lists them by the version that a project comes from, from 0.16.0 to 6.0.0.
 - All five upgraded projects kept Redis and the cache setting. No current guide said that the library makes no cache call.
-  The state lock left the Django cache in 5.2.0, and the report of worker presence left it in 6.0.0.
+  Release 5.2.0 moved the state lock from the Django cache to the database, and release 6.0.0 removed the report of worker presence.
   The guide now says when a project can remove the cache setting and the `redis` package.
 
 ### Test helpers
@@ -36,7 +36,8 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
   The error of a side effect reaches the caller of its action, also when a background transition runs inline.
   `False` fits a failure that a callback contains, and a `Defer` that a test injects into a background transition.
   The `ValueError` for an injected failure, the failure of `assert_not_raised` and the docstrings of `transition()` and `background_transition()` now say so.
-  The failures of `assert_not_raised` and of an error that the test did not expect name `expect_raises=<exception type>` with the type that the test met.
+  Two failure texts now give `expect_raises=` with the exception type that the test met.
+  They are the failure of `assert_not_raised` and the failure for an error that the test did not expect.
   The helpers behave as before. A test that matches an old text must change.
 
 ### Worker

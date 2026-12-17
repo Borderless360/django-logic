@@ -340,7 +340,7 @@ Class attributes: `process_class`, `model`, `state_field` (default
 | Assertion | Checks |
 |---|---|
 | `assert_raised(exc_type=None, match=None)` | The last drive propagated an exception to the caller (optionally of a type / containing a substring). |
-| `assert_not_raised()` | The last drive propagated nothing (the swallow contract). |
+| `assert_not_raised()` | No exception reached the caller in the last drive. |
 | `assert_error_recorded(obj, contains)` | Substring of `last_error_message` on the latest `TransitionMessage`. |
 | `assert_deferred(obj, reason=None, until=None)` | The latest job is unfinished with a future due time; optionally check its reason and deadline. |
 | `assert_error_count(obj, expected)` | `errors_count` on the latest `TransitionMessage`. |

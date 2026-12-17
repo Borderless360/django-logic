@@ -408,7 +408,7 @@ A transition without `queue=` uses the queue `django_logic`:
 python manage.py dl_worker --queues django_logic
 ```
 
-A job waits until a worker names its queue. The `fulfil` example above declares `queue='django_logic.critical'`.
+A job waits until a worker serves its queue. The `fulfil` example above declares `queue='django_logic.critical'`.
 Give each group of queues its own worker:
 
 ```bash

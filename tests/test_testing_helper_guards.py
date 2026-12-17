@@ -107,9 +107,9 @@ class ExpectRaisesMismatchTests(ProcessScenario):
 
     def test_an_error_that_the_test_did_not_expect_names_the_option_for_it(self):
         widget = self.create_instance(status='draft')
-        with self.assertRaises(AssertionError) as ctx:
+        with self.assertRaises(AssertionError) as raised:
             self.transition(widget, 'capture_fail')
-        message = str(ctx.exception)
+        message = str(raised.exception)
         self.assertIn('raised unexpectedly: ValueError', message)
         self.assertIn('pass expect_raises=ValueError.', message)
 
@@ -140,11 +140,11 @@ class InjectedFailureExpectationTests(ProcessScenario):
 
     def test_false_for_a_side_effect_of_an_inline_background_transition_names_the_exception_type(self):
         widget = self.create_instance(status='draft')
-        with self.assertRaises(AssertionError) as ctx:
+        with self.assertRaises(AssertionError) as raised:
             self.background_transition(
                 widget, 'fulfil', fail_side_effect='bg_ok',
                 fail_with=ConnectionError('courier down'), expect_raises=False)
-        message = str(ctx.exception)
+        message = str(raised.exception)
         self.assertIn('ConnectionError reached the caller: courier down', message)
         self.assertIn('also when a background transition runs inline', message)
         self.assertIn('pass expect_raises=ConnectionError.', message)

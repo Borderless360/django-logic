@@ -147,7 +147,7 @@ class MetadataDriftTests(unittest.TestCase):
         self.assertIn(f"**{self.project['version']}**", self.readme_text)
 
     def test_the_package_holds_the_guides_and_not_the_history_folder(self):
-        # django_logic/docs is a link to docs/. Without the link the patterns match nothing, and the build gives no error.
+        # django_logic/docs is a symlink to docs/. Without the symlink the patterns match nothing, and the build gives no error.
         package = REPO_ROOT / 'django_logic'
         patterns = self.pyproject['tool']['setuptools']['package-data']['django_logic']
         packaged = {path.relative_to(package).as_posix() for pattern in patterns for path in package.glob(pattern)}
