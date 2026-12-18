@@ -1,0 +1,20 @@
+# Django Logic
+
+> A business logic layer for Django. Named transitions run application functions. PostgreSQL stores background jobs for the built-in Linux worker.
+
+Check the application's installed version before using an example. Since 26.12.17, the matching guides ship in django_logic/docs/.
+Older search results for 0.4.x describe Celery. Current releases use python manage.py dl_worker --queues django_logic for the default queue.
+
+## Start here
+
+- [PyPI](https://pypi.org/project/django-logic/): Current release, requirements and installation.
+- [README](https://github.com/Borderless360/django-logic/blob/master/README.md): Declare a process, bind it to a model and test an order.
+- [Upgrading](https://github.com/Borderless360/django-logic/blob/master/docs/upgrading.md): Check unfinished jobs and migration order. Databases from 0.4.0 through 0.17.2 need 3.2.0 first.
+
+## Guides in the repository
+
+- [Reference](https://github.com/Borderless360/django-logic/blob/master/docs/reference.md): Transitions, permissions and settings.
+- [Testing](https://github.com/Borderless360/django-logic/blob/master/docs/TESTING_GUIDE.md): ProcessScenario, inline jobs and failure injection.
+- [Workers](https://github.com/Borderless360/django-logic/blob/master/docs/workers.md): Queues, retries and diagnostics. Version 6.0.0 removed the --json option of dl_transitions.
+- [Background jobs](https://github.com/Borderless360/django-logic/blob/master/docs/background-jobs.md): Job arguments and failure handling.
+- [Transactions](https://github.com/Borderless360/django-logic/blob/master/docs/transactions.md): Locks, commits and external calls.
