@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- The test example of the README used the transition `fulfil` and its side effect `book_courier` one section before the README declares them.
+  No example defined the function `book_courier`. An agent on 18 December 2026 reported both.
+  The README now says that the tests use the transition of the next section, and that the three hook names are functions of the application.
+
 ## [26.12.18] — 2026-12-18
 
 This release corrects guides and the licence fields of the package. It adds no migration and no setting.

@@ -286,6 +286,7 @@ See [refused actions](https://github.com/Borderless360/django-logic/blob/master/
 `django_logic.testing` gives you `ProcessScenario`, a test base class that runs
 a whole workflow inline, background transitions included. A test reads like the
 business process.
+The tests below use the `fulfil` transition that the next section declares.
 
 ```python
 from django_logic.testing import ProcessScenario
@@ -353,6 +354,8 @@ class OrderProcess(Process):
         ),
     ]
 ```
+
+`book_courier`, `print_labels` and `send_tracking_email` are functions of your application, with the form `fn(instance, **kwargs)`.
 
 ```python
 # views.py — returns as soon as django-logic saves the row.
