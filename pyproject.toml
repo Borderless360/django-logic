@@ -1,5 +1,6 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+# The licence is an SPDX expression. setuptools reads that form from 77.0.3.
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +8,7 @@ name = "django-logic"
 version = "26.12.17"
 description = "A business logic layer for Django: each operation is a named transition. A background transition saves its job in the same database transaction as the state change, and a built-in worker runs it. No broker."
 readme = "README.md"
-license = { text = "MIT License" }
+license = "MIT"
 authors = [
     { name = "Emil Balashov", email = "emil@borderless360.com" },
     { name = "Andrey Omelyanuk", email = "omelyanukandrey@gmail.com" }
@@ -15,7 +16,6 @@ authors = [
 keywords = ["django", "fsm", "state-machine", "background", "business-logic"]
 classifiers = [
     "Development Status :: 4 - Beta",
-    "License :: OSI Approved :: MIT License",
     "Intended Audience :: Developers",
     "Framework :: Django",
     "Framework :: Django :: 5.2",
