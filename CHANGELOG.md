@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- The README now defines `book_courier` and declares `fulfil` before the tests that use them.
+  One `OrderProcess` keeps the approval checks and the background action together.
+  The tests check the saved courier reference after success and its absence after a failure.
+- A direct upgrade from 0.4.0 could stop at migration 0011 with `KeyError: ('django_logic_background', 'transitionmessage')`.
+  When the migration history lacks the job model, the error now points to the 3.2.0 step in the [upgrade guide](https://github.com/Borderless360/django-logic/blob/master/docs/upgrading.md).
+  The database operations and the required upgrade steps stay the same.
+
 ## [26.12.18] — 2026-12-18
 
 This release corrects guides and the licence fields of the package. It adds no migration and no setting.

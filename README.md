@@ -106,12 +106,14 @@ class Order(models.Model):
     status = models.CharField(max_length=32, choices=STATUS_CHOICES, default='draft')
     delivery_address = models.TextField(blank=True)
     approved_at = models.DateTimeField(null=True)
+    courier_reference = models.CharField(max_length=64, blank=True)
 ```
 
 ```python
 # process.py
 from django.utils import timezone
 from django_logic import Process, Transition
+from django_logic.background import BackgroundTransition
 
 
 def has_delivery_address(instance, **kwargs):
@@ -131,6 +133,12 @@ def send_approval_email(instance, **kwargs):
     ...
 
 
+def book_courier(instance, **kwargs):
+    # Save a local reference so this example needs no courier account.
+    instance.courier_reference = f'demo-{instance.pk}'
+    instance.save(update_fields=['courier_reference'])
+
+
 class OrderProcess(Process):
     process_name = 'process'
     transitions = [
@@ -147,6 +155,16 @@ class OrderProcess(Process):
             action_name='cancel',
             sources=['draft', 'approved'],
             target='cancelled',
+        ),
+        BackgroundTransition(
+            action_name='fulfil',
+            sources=['approved'],
+            target='fulfilled',
+            in_progress_state='fulfilling',
+            failed_state='fulfilment_failed',
+            queue='django_logic.critical',
+            timeout=600,
+            side_effects=[book_courier],
         ),
     ]
 ```
@@ -241,7 +259,8 @@ at module import time therefore builds the import cycle
 models before it runs any `ready()`, so binding here cannot build that cycle,
 and your action modules import the model at the top level like normal code.
 
-List the app in `INSTALLED_APPS`, or Django never runs `ready()`.
+Add `'shop'` to `INSTALLED_APPS`. Use PostgreSQL for a worker or the [test settings below](#test-your-process) for SQLite.
+With those settings, run `python manage.py makemigrations shop` and `python manage.py migrate` to create the order table.
 
 One physical model and process name must identify one state field, including
 bindings through proxy models. Give independent fields distinct process names.
@@ -287,8 +306,23 @@ See [refused actions](https://github.com/Borderless360/django-logic/blob/master/
 a whole workflow inline, background transitions included. A test reads like the
 business process.
 
+For SQLite, add these lines to your test settings so Django accepts the background transition during startup.
+Use these settings only for tests.
+
 ```python
+# settings_test.py
+from django_logic.conf import enable_sync
+
+enable_sync()
+DJANGO_LOGIC = {'BACKGROUND_EXECUTION': 'sync'}
+```
+
+```python
+# tests.py
 from django_logic.testing import ProcessScenario
+
+from .models import Order
+from .process import OrderProcess
 
 
 class TestOrderFulfilment(ProcessScenario):
@@ -300,7 +334,8 @@ class TestOrderFulfilment(ProcessScenario):
         order = self.create_instance(status='approved')
         self.background_transition(order, 'fulfil')
         self.assert_state(order, 'fulfilled')
-        self.assert_side_effects_ran(['book_courier'])
+        order.refresh_from_db()
+        self.assertEqual(order.courier_reference, f'demo-{order.pk}')
 
     def test_courier_failure_is_recorded(self):
         order = self.create_instance(status='approved')
@@ -313,16 +348,18 @@ class TestOrderFulfilment(ProcessScenario):
         self.assert_state(order, 'fulfilling')
         self.assert_error_recorded(order, 'courier down')
         self.assert_error_count(order, 1)
+        order.refresh_from_db()
+        self.assertEqual(order.courier_reference, '')
 ```
 
-`fail_side_effect` makes the named side effect raise `fail_with`.
+`fail_side_effect='book_courier'` names the function in the `side_effects` list of `fulfil`.
+The test raises `fail_with` in place of that function, so the order has no courier reference.
 The error of a side effect reaches the caller, also when a background transition runs inline.
 So `expect_raises` names the exception type. `expect_raises=False` fits a failure that a callback contains.
 The job keeps its other attempts, so the order stays in `fulfilling`.
 
-For deployment-wide inline tests, call `django_logic.conf.enable_sync()` in test settings and set
-`DJANGO_LOGIC['BACKGROUND_EXECUTION'] = 'sync'`. Boot refuses that setting without the explicit opt-in.
-Production deployments normally use `pull`. See [inline execution](https://github.com/Borderless360/django-logic/blob/master/docs/reference.md#inline-execution) for `sync_execution()`, which runs one block inline.
+`ProcessScenario` runs the job inline even when your PostgreSQL test settings use the default `pull` mode.
+See [inline execution](https://github.com/Borderless360/django-logic/blob/master/docs/reference.md#inline-execution) for `sync_execution()`, which runs one block inline.
 See the [testing guide](https://github.com/Borderless360/django-logic/blob/master/docs/TESTING_GUIDE.md) for database requirements, transaction behavior and the scenario catalog.
 
 ## Background transitions
@@ -331,28 +368,7 @@ See the [testing guide](https://github.com/Borderless360/django-logic/blob/maste
 them. Declared with no `target`, it changes no state on success — same
 durability, same rules. Import it from `django_logic.background`.
 
-```python
-# process.py
-from django_logic import Process, Transition
-from django_logic.background import BackgroundTransition
-
-
-class OrderProcess(Process):
-    transitions = [
-        Transition(action_name='approve', sources=['draft'], target='approved'),
-        BackgroundTransition(
-            action_name='fulfil',
-            sources=['approved'],
-            target='fulfilled',
-            in_progress_state='fulfilling',
-            failed_state='fulfilment_failed',
-            queue='django_logic.critical',
-            timeout=600,
-            side_effects=[book_courier, print_labels],
-            callbacks=[send_tracking_email],
-        ),
-    ]
-```
+The `fulfil` action in `OrderProcess` above runs `book_courier` on the `django_logic.critical` queue.
 
 ```python
 # views.py — returns as soon as django-logic saves the row.
