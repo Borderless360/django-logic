@@ -3,7 +3,9 @@
 A version tag publishes to PyPI and creates the matching GitHub release.
 Branch pushes do not publish packages.
 
-1. Start from the latest `master`. Before adding the changelog entry, run
+1. Start from the latest `master`. Merge each change into `staging` first and validate it there.
+   Keep unrelated staged changes out of the release candidate.
+   Before adding the changelog entry, run
    `python scripts/release_notes.py --next-version`. Set that version in
    `pyproject.toml` and the README. Use the UTC date when preparing the release.
    For example, the first release on 8 December 2026 is `26.12.8`. A second
@@ -20,7 +22,10 @@ Branch pushes do not publish packages.
    including the private `django-logic-test` qualification application's real-worker matrix.
    External contributors run the public repository checks above; the maintainer supplies private qualification evidence.
    Record the exact candidate commit and results. Do not publish while these checks fail.
-5. Merge the qualified release pull request into `master`. Verify the merged tree matches the tested candidate.
+5. Merge the release changes into `staging` and verify the checks on that commit.
+   If `staging` contains only the planned changes, open a pull request from `staging` to `master`.
+   Otherwise, create a branch from `master` with only the validated changes and repeat the checks on that candidate.
+   Merge the qualified pull request into `master`. Verify the merged tree matches the tested candidate.
    Qualify any additional changes before tagging.
 6. Tag the verified merge commit and push that tag:
 
