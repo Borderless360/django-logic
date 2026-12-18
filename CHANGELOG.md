@@ -1,11 +1,47 @@
 # Changelog
 
-## [Unreleased]
+## [26.12.18] — 2026-12-18
+
+This release corrects guides and the licence fields of the package. It adds no migration and no setting.
+The Python files of the package are the same as in 26.12.17, so an application behaves as before.
+Nine coding agents used release 26.12.17 on 18 December 2026 with the tasks of 16 December.
+The entries for the guides give what two or more of them asked for.
+The [upgrade guide](https://github.com/Borderless360/django-logic/blob/master/docs/upgrading.md) has a section for this release.
+
+### Guides
+
+- Four of the nine agents asked for a `LOGGING` entry next to the first worker command.
+  The start line of the worker says to add one, and only `docs/logger.md` gave it.
+  The README now gives the entry in its section about workers.
+- Two agents came from `celery worker -l info` and asked for an entry for the loggers of the application.
+  `docs/logger.md` now shows it, and the upgrade guide links it.
+- The upgrade guide did not say that a worker deletes completed jobs older than `TRANSITION_MESSAGE_CLEANUP_DAYS`.
+  Two agents asked for this rule, because a project can lose job history that it must keep.
+  The guide now gives the rule and the step that keeps the history. `docs/workers.md` gives the rule too.
+- The row for 0.4.0 to 0.17.2 of the upgrade table did not give its steps in order.
+  Two agents had to work out that the cache setting stays until the end. The row now gives each step in order.
+- Example 4 of the testing guide set `BACKGROUND_EXECUTION` to `'sync'` inside `override_settings`.
+  Three agents could not tell if that needs `enable_sync()`.
+  `ProcessScenario` runs the job inline by itself, so the example no longer sets the key.
+- One agent wrote a `setUp()` in a `ProcessScenario` subclass with no call of `super().setUp()`, and a second one asked for the rule.
+  The error names `_timeline` and not the cause. The testing guide now gives the rule and the error text.
+- `docs/workers.md` gave one worker command, with two named queues. It now gives the command for the default queue first.
+- One sentence of the upgrade guide had 29 words. It is now two sentences.
+
+### Package
 
 - The build wrote two warnings about the licence fields of `pyproject.toml`.
   The first one says that the licence as a table stops to work after 18 February 2027. The publish job builds the package, so a release after that date fails.
   `pyproject.toml` now gives the licence as the SPDX expression `MIT`, and the licence classifier no longer exists.
   The licence itself does not change. A build from source now needs setuptools 77.0.3 or later, and the build installs it by itself.
+
+### Tests of the library
+
+- No test held the words about a `Defer` in the error text for an injected failure.
+  No test showed that a `Defer` in a synchronous transition reaches the caller. Each has a test now.
+- The test for a start line that the worker cannot print covered a write that fails.
+  A pipe that no process reads fails at the flush. The test now covers both.
+- A new test compares the `LOGGING` entry of the README with the entry of `docs/logger.md`.
 
 ## [26.12.17] — 2026-12-17
 

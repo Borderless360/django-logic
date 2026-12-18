@@ -18,6 +18,7 @@ from django.db.models.signals import post_init
 from django.test import override_settings
 from django.utils import timezone
 
+from django_logic.background import Defer
 from django_logic.background.models import TransitionMessage
 from django_logic.testing import ProcessScenario
 from django_logic.testing.snapshot import from_snapshot, snapshot
@@ -113,6 +114,17 @@ class ExpectRaisesMismatchTests(ProcessScenario):
         self.assertIn('raised unexpectedly: ValueError', message)
         self.assertIn('pass expect_raises=ValueError.', message)
 
+    def test_a_defer_in_a_synchronous_transition_reaches_the_caller(self):
+        widget = self.create_instance(status='draft')
+        due = timezone.now() + datetime.timedelta(minutes=1)
+        with self.assertRaises(AssertionError) as raised:
+            self.transition(
+                widget, 'reject', fail_side_effect='se_reject_attempt', fail_with=Defer(until=due),
+                expect_raises=False)
+        message = str(raised.exception)
+        self.assertIn('Defer reached the caller', message)
+        self.assertIn('pass expect_raises=Defer.', message)
+
 
 # The error text must name the value that applies to a side effect of the action.
 _EXCEPTION_TYPE_FOR_A_SIDE_EFFECT = 'Use expect_raises=<exception type> for a side effect of the action that this call runs.'
@@ -150,6 +162,15 @@ class InjectedFailureExpectationTests(ProcessScenario):
         self.assertIn('pass expect_raises=ConnectionError.', message)
         # The attempt ran and recorded its error before the test failed.
         self.assert_error_count(widget, 1)
+
+    def test_false_fits_a_defer_in_a_background_transition(self):
+        widget = self.create_instance(status='draft')
+        due = timezone.now() + datetime.timedelta(minutes=1)
+        with self.assertRaisesMessage(ValueError, 'or fail_with is a Defer in a background transition.'):
+            self.background_transition(widget, 'fulfil', fail_side_effect='bg_ok', fail_with=Defer(until=due))
+        self.background_transition(
+            widget, 'fulfil', fail_side_effect='bg_ok', fail_with=Defer(until=due), expect_raises=False)
+        self.assert_deferred(widget, until=due)
 
     def test_missing_retry_expectation_does_not_run_another_attempt(self):
         widget = self.create_instance(status='draft')

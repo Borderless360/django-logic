@@ -52,7 +52,7 @@ Create the record and validate form input before calling a transition.
 
 ## Install
 
-This guide describes **26.12.17**. See the [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) for its changes.
+This guide describes **26.12.18**. See the [changelog](https://github.com/Borderless360/django-logic/blob/master/CHANGELOG.md) for its changes.
 
 ```bash
 pip install "django-logic[postgres]"
@@ -419,7 +419,20 @@ python manage.py dl_worker --queues django_logic.slow --concurrency=4
 The worker prints one start line on standard output.
 It writes every other line to the logger `django-logic` or to its child `django-logic.transition`.
 With the default logging of Django, only the warnings and errors of these loggers appear.
-See [logging](https://github.com/Borderless360/django-logic/blob/master/docs/logger.md#configure-them) for the `LOGGING` entry that shows the INFO lines.
+This `LOGGING` entry shows the INFO lines:
+
+```python
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "django-logic": {"handlers": ["console"], "level": "INFO"},
+    },
+}
+```
+
+See [logging](https://github.com/Borderless360/django-logic/blob/master/docs/logger.md) for the lines that the loggers write.
 
 If logging or telemetry buffers reports, configure
 `DJANGO_LOGIC['JOB_PROCESS_FINISH']` with an application function's dotted path.

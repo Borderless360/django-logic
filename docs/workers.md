@@ -46,7 +46,10 @@ Transaction pooling uses that polling interval because it cannot keep a session 
 
 ## Worker processes
 
+A transition without `queue=` uses the queue `django_logic`.
+
 ```
+python manage.py dl_worker --queues django_logic
 python manage.py dl_worker --queues django_logic.critical,django_logic.fast
 ```
 
@@ -117,6 +120,7 @@ If that check fails, retry status warns and uses the job's saved retry times.
 Queue reports surface the database error instead of claiming a worker is active.
 
 When `dl_worker` stops, jobs, failed-job completion and history cleanup all stop.
+History cleanup deletes completed jobs that are older than `TRANSITION_MESSAGE_CLEANUP_DAYS`, which is 7 days by default.
 Monitor the worker process directly:
 
 - a process supervisor that restarts the worker and reports the restart

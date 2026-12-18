@@ -86,6 +86,8 @@ crashed worker's row is claimed again. Those are library guarantees; inline exec
 
 Every scenario below uses `django_logic.testing.ProcessScenario` — a
 `TransactionTestCase` subclass where tests read like the business story.
+A subclass that defines `setUp()` calls `super().setUp()` first.
+Without that call, the first helper fails with `AttributeError: ... has no attribute '_timeline'`.
 The running example:
 
 ```python
@@ -200,8 +202,7 @@ def test_failed_attempt_rolls_back_db_writes(self):
 ### 4. Terminal failure at TRANSITION_MESSAGE_MAX_ERRORS → failed_state
 
 ```python
-@override_settings(DJANGO_LOGIC={'BACKGROUND_EXECUTION': 'sync',
-                                 'TRANSITION_MESSAGE_MAX_ERRORS': 2})
+@override_settings(DJANGO_LOGIC={'TRANSITION_MESSAGE_MAX_ERRORS': 2})
 def test_persistent_failure_reaches_failed_state(self):
     order = self.create_instance(status='approved')
     self.background_transition(order, 'fulfil',
@@ -215,6 +216,9 @@ def test_persistent_failure_reaches_failed_state(self):
     self.assert_state(order, 'fulfilment_failed')
     self.assert_error_count(order, 2)
 ```
+
+The override replaces the whole `DJANGO_LOGIC` dictionary for this test.
+`ProcessScenario` runs the job inline by itself, so the override needs no `BACKGROUND_EXECUTION` key.
 
 ### Waiting for a required result
 
