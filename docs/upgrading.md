@@ -11,6 +11,10 @@ Find the installed version in the table. The first row applies to every version 
 | 0.4.0 to 0.17.2 | Make the code changes of the list below, but keep the cache setting. Install 3.2.0 and run `migrate` once. Then install the newest release and run `migrate` once. Remove the cache setting last, as the list says. Start the processes of the newest release. |
 | The count cannot reach 0 | Use the staged path: install 4.3.2, then 6.1.2, then the newest release. Skip a release that is not later than the installed version. Run `migrate` after each install. [The 6.1.2 guide](https://github.com/Borderless360/django-logic/blob/v6.1.2/docs/upgrading.md) gives the steps from 4.3.2 to 6.1.2. [The operation guide of 4.3.2](https://github.com/Borderless360/django-logic/blob/v4.3.2/docs/operation-contract.md#upgrade-and-rollback) gives the steps to 4.3.2. For a database from 0.4.0 to 0.17.2, run `migrate` with 3.2.0 before you install 4.3.2. |
 
+If an earlier upgrade stopped with `KeyError: ('django_logic_background', 'transitionmessage')`, check which migrations ran.
+A database with only some of migrations 0001 to 0010 needs the 3.2.0 step in the table.
+Do not fake the missing migrations or delete their records.
+
 The check counts the unfinished jobs:
 
 ```sql

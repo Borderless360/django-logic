@@ -2,6 +2,7 @@
 from io import StringIO
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
@@ -99,6 +100,25 @@ class OriginalMigrationHistoryTests(TransactionTestCase):
         after = TransitionMessage.objects.values().get(pk=self.job.pk)
         self.assertEqual({name: after[name] for name in before}, before)
         self.assert_history_preserved()
+
+    def test_partial_original_history_points_to_the_bridge_before_writing(self):
+        self.remove_squash_record()
+        recorder = MigrationRecorder(connection)
+        # Release 0.4.0 applied migrations 0001 through 0007.
+        for name in self.original_names[7:]:
+            recorder.record_unapplied(self.app_label, name)
+            self.addCleanup(recorder.record_applied, self.app_label, name)
+        history = set(recorder.applied_migrations())
+        job = self.jobs.objects.values().get(pk=self.job.pk)
+
+        with self.assertRaises(CommandError) as refused:
+            call_command('migrate', self.app_label, '0011', verbosity=0)
+
+        self.assertIn('django-logic==3.2.0', str(refused.exception))
+        self.assertIn('migrate', str(refused.exception))
+        self.assertIn('django_logic/docs/upgrading.md', str(refused.exception))
+        self.assertEqual(set(recorder.applied_migrations()), history)
+        self.assertEqual(self.jobs.objects.values().get(pk=self.job.pk), job)
 
     def test_later_applied_migrations_accept_missing_squash_record(self):
         self.migrate(self.latest)
