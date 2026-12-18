@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- The build wrote two warnings about the licence fields of `pyproject.toml`.
+  The first one says that the licence as a table stops to work after 18 February 2027. The publish job builds the package, so a release after that date fails.
+  `pyproject.toml` now gives the licence as the SPDX expression `MIT`, and the licence classifier no longer exists.
+  The licence itself does not change. A build from source now needs setuptools 77.0.3 or later, and the build installs it by itself.
+
 ## [26.12.17] — 2026-12-17
 
 This release corrects the guides, the texts of the test helpers and the output of the worker. It adds no migration and no setting.
