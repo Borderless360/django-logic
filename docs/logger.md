@@ -26,6 +26,9 @@ LOGGING = {
 }
 ```
 
+This entry shows the lines of the library only. For the INFO lines of the application, add its loggers in the same way.
+For example, add `"shop": {"handlers": ["console"], "level": "INFO"}` for the loggers of an app with the name `shop`.
+
 To send the transition lines to a different handler, configure the child and set `"propagate": False` on it.
 
 ## One line for each transition

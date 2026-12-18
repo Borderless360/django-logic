@@ -146,6 +146,14 @@ class MetadataDriftTests(unittest.TestCase):
     def test_readme_version_matches_package(self):
         self.assertIn(f"**{self.project['version']}**", self.readme_text)
 
+    def test_the_readme_gives_the_logging_entry_of_the_logging_guide(self):
+        # Two copies of one entry: a change in one place must reach the other.
+        guide = (REPO_ROOT / 'docs/logger.md').read_text()
+        start = guide.index('LOGGING = {')
+        entry = guide[start:guide.index('\n```', start)]
+        self.assertIn('"django-logic": {"handlers": ["console"], "level": "INFO"}', entry)
+        self.assertIn(entry, self.readme_text)
+
     def test_the_package_holds_the_guides_and_not_the_history_folder(self):
         # django_logic/docs is a symlink to docs/. Without the symlink the patterns match nothing, and the build gives no error.
         package = REPO_ROOT / 'django_logic'

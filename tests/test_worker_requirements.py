@@ -26,6 +26,11 @@ class _RefusesEveryWrite(StringIO):
         raise BrokenPipeError(32, 'Broken pipe')
 
 
+class _RefusesEveryFlush(StringIO):
+    def flush(self):
+        raise BrokenPipeError(32, 'Broken pipe')
+
+
 class WorkerRequirementTests(SimpleTestCase):
     def test_unsupported_platform_stops_before_checks_or_worker_startup(self):
         for platform in ('darwin', 'win32', 'freebsd14'):
@@ -59,17 +64,20 @@ class WorkerRequirementTests(SimpleTestCase):
         run_worker.assert_not_called()
 
     def test_a_start_line_that_cannot_be_printed_does_not_stop_the_worker(self):
-        with patch.object(dl_worker, 'sys', SimpleNamespace(platform='linux')), \
-                patch.object(dl_worker.conf, 'background_execution', return_value=dl_worker.conf.EXECUTION_PULL), \
-                patch.object(dl_worker, 'validate_worker_database'), \
-                patch.object(dl_worker.signal, 'signal'), \
-                patch.object(dl_worker, 'run_worker') as run_worker, \
-                self.assertLogs('django-logic', level='WARNING') as logs:
-            call_command('dl_worker', queues='critical', concurrency=1, stdout=_RefusesEveryWrite())
-        # Release 26.12.15 printed nothing and started with a closed standard output. The start line must keep that.
-        run_worker.assert_called_once()
-        self.assertEqual(len(logs.output), 1)
-        self.assertIn('could not print its start line on standard output (BrokenPipeError', logs.output[0])
+        # A pipe that no process reads accepts the write and refuses the flush. A closed output refuses the write.
+        for output in (_RefusesEveryWrite(), _RefusesEveryFlush()):
+            with self.subTest(output=type(output).__name__):
+                with patch.object(dl_worker, 'sys', SimpleNamespace(platform='linux')), \
+                        patch.object(dl_worker.conf, 'background_execution', return_value=dl_worker.conf.EXECUTION_PULL), \
+                        patch.object(dl_worker, 'validate_worker_database'), \
+                        patch.object(dl_worker.signal, 'signal'), \
+                        patch.object(dl_worker, 'run_worker') as run_worker, \
+                        self.assertLogs('django-logic', level='WARNING') as logs:
+                    call_command('dl_worker', queues='critical', concurrency=1, stdout=output)
+                # Release 26.12.15 printed nothing and started with a closed standard output. The start line must keep that.
+                run_worker.assert_called_once()
+                self.assertEqual(len(logs.output), 1)
+                self.assertIn('could not print its start line on standard output (BrokenPipeError', logs.output[0])
 
     def test_linux_command_checks_database_and_starts_worker(self):
         output = _CountsFlushes()

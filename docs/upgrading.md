@@ -8,7 +8,7 @@ Find the installed version in the table. The first row applies to every version 
 | --- | --- |
 | Every version before 6.0.0, do this first | Stop the code that submits background transitions. Let the workers finish every job. Run the check below: the count must be 0. Then stop the workers and every other process of the old release. |
 | 1.0.0 or later | Make the code changes of the list below. Install the newest release. Run `migrate` once. Start the processes of the newest release. |
-| 0.4.0 to 0.17.2 | Make the code changes of the list below. Install 3.2.0 and run `migrate` once. Then follow the row for 1.0.0 or later. |
+| 0.4.0 to 0.17.2 | Make the code changes of the list below, but keep the cache setting. Install 3.2.0 and run `migrate` once. Then install the newest release and run `migrate` once. Remove the cache setting last, as the list says. Start the processes of the newest release. |
 | The count cannot reach 0 | Use the staged path: install 4.3.2, then 6.1.2, then the newest release. Skip a release that is not later than the installed version. Run `migrate` after each install. [The 6.1.2 guide](https://github.com/Borderless360/django-logic/blob/v6.1.2/docs/upgrading.md) gives the steps from 4.3.2 to 6.1.2. [The operation guide of 4.3.2](https://github.com/Borderless360/django-logic/blob/v4.3.2/docs/operation-contract.md#upgrade-and-rollback) gives the steps to 4.3.2. For a database from 0.4.0 to 0.17.2, run `migrate` with 3.2.0 before you install 4.3.2. |
 
 The check counts the unfinished jobs:
@@ -19,7 +19,8 @@ SELECT count(*) FROM django_logic_background_transitionmessage WHERE NOT is_comp
 
 The count must be 0 for these reasons:
 
-- Releases 0.5.0 to 5.3.1 save a date, a time, a `Decimal`, a UUID, a tuple or a set argument of a job as a dictionary with the key `__dl_type__`.
+- Releases 0.5.0 to 5.3.1 save some arguments of a job as a dictionary with the key `__dl_type__`.
+  They are a date, a time, a `Decimal`, a UUID, a tuple and a set.
   Release 6.1.2 refuses a job with that key. The newest release has no code for the key.
   Its worker gives the dictionary to the side effect in place of the value, and the job can complete with wrong data.
 - Migration 0017 refuses some unfinished jobs. It refuses a job whose saved identity is incomplete or no longer matches the code.
@@ -36,6 +37,10 @@ An old process then fails, or it shares no lock with a process of the newest rel
 An installed version of 6.0.0 or later does not need the first row. Processes of 6.x can run together with processes of the newest release.
 Stop every 6.0.x worker before a declaration uses `record_failure`. See [adopting required failure records](#adopting-required-failure-records).
 
+A worker deletes completed jobs that are older than `TRANSITION_MESSAGE_CLEANUP_DAYS`, which is 7 days by default.
+[The settings table](reference.md#settings) gives the one exception.
+To keep the job history of the old release, set a larger value before the first worker of the newest release starts.
+
 This table replaces every baseline that an older guide or changelog entry names.
 
 ### Code changes by the version you come from
@@ -47,7 +52,7 @@ An entry applies when the installed version is before the release that the entry
   Set `BACKGROUND_EXECUTION` to `'pull'`, or remove the key. Remove `STARTER_QUEUE`.
   `celery worker -l info` printed the INFO lines of the application. `dl_worker` sets up no logging.
   Give the loggers of the application a handler and the level INFO in `LOGGING`, or those lines do not appear.
-  The entry in [logging](logger.md#configure-them) shows the INFO lines of the library only.
+  [Logging](logger.md#configure-them) shows the entry for the library and for the loggers of the application.
 - **Before 0.17.0.** Test settings that set `BACKGROUND_EXECUTION` to `'sync'` call `django_logic.conf.enable_sync()` first.
 - **Before 1.0.0.** `Action` and `BackgroundAction` no longer exist. Declare a `Transition` or a `BackgroundTransition` with no `target`.
   Such a `Transition` takes the state lock, which an `Action` did not. Declare `lock=False` on a `Transition` that must take no lock.
@@ -68,6 +73,14 @@ The sections below give the changes of each release after 6.1.2. They apply to e
 
 The migrations of the job table apply in the forward direction only.
 Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
+
+## From 26.12.17 to 26.12.18
+
+This release adds no migration and no setting. It corrects guides and the licence fields of the package. An application behaves as before.
+
+- The Python files of the package are the same as in 26.12.17.
+- A build from source now needs setuptools 77.0.3 or later. `pip` and `uv` install it for the build by themselves.
+- The package metadata gives the licence as the SPDX expression `MIT`. The licence itself does not change.
 
 ## From 26.12.15 to 26.12.17
 
