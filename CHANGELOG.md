@@ -2,9 +2,12 @@
 
 ## [Unreleased]
 
-- The test example of the README used the transition `fulfil` and its side effect `book_courier` one section before the README declares them.
-  No example defined the function `book_courier`. An agent on 18 December 2026 reported both.
-  The README now says that the tests use the transition of the next section, and that the three hook names are functions of the application.
+- The README now defines `book_courier` and declares `fulfil` before the tests that use them.
+  One `OrderProcess` keeps the approval checks and the background action together.
+  The tests check the saved courier reference after success and its absence after a failure.
+- A direct upgrade from 0.4.0 could stop at migration 0011 with `KeyError: ('django_logic_background', 'transitionmessage')`.
+  When the migration history lacks the job model, the error now points to the 3.2.0 step in the [upgrade guide](https://github.com/Borderless360/django-logic/blob/master/docs/upgrading.md).
+  The database operations and the required upgrade steps stay the same.
 
 ## [26.12.18] — 2026-12-18
 
