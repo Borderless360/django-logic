@@ -468,7 +468,9 @@ The guides are also inside the installed package, in the folder `django_logic/do
 
 ## Contributing
 
-Pull requests are welcome. Open an issue first for a major change.
+Open pull requests against `staging`. Open an issue first for a major change.
+See the [contribution guide](https://github.com/Borderless360/django-logic/blob/master/CONTRIBUTING.md).
+[Report security issues privately](https://github.com/Borderless360/django-logic/security/advisories/new).
 
 ```bash
 pip install -e '.[dev]'

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/Borderless360/django-logic/security/advisories/new
+    about: Share the details with maintainers in a private report.
+  - name: Ask a question
+    url: https://github.com/Borderless360/django-logic/discussions
+    about: Discuss how to use Django Logic in your application.

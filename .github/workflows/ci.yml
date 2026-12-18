@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, staging]
   pull_request:
-    branches: [master, main]
+    branches: [master, main, staging]
+
+permissions:
+  contents: read
 
 jobs:
   test:
