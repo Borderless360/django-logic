@@ -78,6 +78,13 @@ The sections below give the changes of each release after 6.1.2. They apply to e
 The migrations of the job table apply in the forward direction only.
 Django refuses to unapply 0017, 0021, 0022, 0024 and 0025.
 
+## From 26.12.18 to 26.12.22
+
+Install the release and restart the workers. This update adds no migration and requires no change to settings or jobs.
+If standard output refuses the start line, the worker logs a WARNING and continues.
+After SIGTERM it finishes its running jobs and exits with code 0.
+Builds from a source ZIP now include the same guides as builds from a Git checkout.
+
 ## From 26.12.17 to 26.12.18
 
 This release adds no migration and no setting. It corrects guides and the licence fields of the package. An application behaves as before.

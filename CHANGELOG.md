@@ -2,11 +2,22 @@
 
 ## [Unreleased]
 
+## [26.12.22] — 2026-12-22
+
+This release corrects worker shutdown and includes the guides in builds from a source ZIP.
+It adds no setting or migration. No change to existing job declarations is required.
+
+- If a pipe had no reader or the output device was full, `dl_worker` could finish its work and exit with code 120.
+  Python kept the start line and tried to print it again when the worker stopped.
+  The command now writes the line directly to standard output. If the write fails, the worker logs one WARNING and continues.
+  After SIGTERM it finishes its running jobs and exits with code 0.
+- A build from a ZIP could omit all the guides when the archive reader replaced the symbolic link with a text file.
+  The build now reads the guides directly from `docs/`. The installed location remains `django_logic/docs/`.
 - The README now defines `book_courier` and declares `fulfil` before the tests that use them.
   One `OrderProcess` keeps the approval checks and the background action together.
   The tests check the saved courier reference after success and its absence after a failure.
 - A direct upgrade from 0.4.0 could stop at migration 0011 with `KeyError: ('django_logic_background', 'transitionmessage')`.
-  When the migration history lacks the job model, the error now points to the 3.2.0 step in the [upgrade guide](https://github.com/Borderless360/django-logic/blob/master/docs/upgrading.md).
+  When the migration history lacks the job model, the error now points to the 3.2.0 step in the [upgrade guide](https://github.com/Borderless360/django-logic/blob/v26.12.22/docs/upgrading.md).
   The database operations and the required upgrade steps stay the same.
 
 ## [26.12.18] — 2026-12-18
