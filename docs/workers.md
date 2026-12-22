@@ -57,6 +57,9 @@ One worker serves one group of queues. Set `--concurrency` to run several
 jobs in parallel. Several workers can serve the same queues.
 An unknown `BACKGROUND_EXECUTION` value fails at startup.
 
+`dl_worker` keeps running when its queues are empty. For a deployment check, submit a test job and verify its result before sending SIGTERM.
+For a single example in a test, [`ProcessScenario.background_transition()`](TESTING_GUIDE.md#processscenario-api-reference) runs the job in the test process.
+
 Each job runs in its own process. When that process finishes, the worker can start another job.
 The worker continues checking timeouts while it records failures and runs maintenance.
 If a database lock prevents failure recording, the worker keeps the failure and retries the write.

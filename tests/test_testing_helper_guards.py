@@ -85,23 +85,44 @@ class BareStringNameArgumentTests(ProcessScenario):
                     call()
 
 
-# --- from_snapshot ----------------------------------------------------------
+class CustomSetupTests(ProcessScenario):
+    process_class = WidgetProcess
+    model = Widget
+
+    def setUp(self):
+        self.widget = self.create_instance(status='draft')
+
+    def test_scenario_helpers_work_in_a_custom_setup(self):
+        self.assert_state(self.widget, 'draft')
+        self.transition(self.widget, 'cancel')
+        self.assert_state(self.widget, 'cancelled')
 
 
 class ExpectRaisesMismatchTests(ProcessScenario):
-    """A drive whose raise does not match expect_raises must fail with the
-    real mismatch in the message — naming both exception types."""
+    """A failed test names both the expected and the actual exception."""
 
     process_class = WidgetSyncProcess
     model = Widget
     state_field = 'status'
 
+    def test_an_expected_injected_error_reaches_the_caller_without_a_log_entry(self):
+        widget = self.create_instance(status='draft')
+        with self.assertNoLogs('django-logic.transition', level='ERROR'):
+            self.transition(widget, 'reject', expect_raises=(ValueError, RuntimeError),
+                            fail_side_effect='se_reject_attempt', fail_with=ValueError)
+        self.assert_raised(ValueError)
+        self.assert_state(widget, 'rejection_failed')
+
     def test_a_mismatched_raise_names_both_types(self):
         widget = self.create_instance(status='draft')
-        with self.assertRaises(AssertionError) as ctx:
+        with (
+            self.assertLogs('django-logic.transition', level='ERROR') as logs,
+            self.assertRaises(AssertionError) as ctx,
+        ):
             self.transition(widget, 'reject', expect_raises=KeyError,
                             fail_side_effect='se_reject_attempt',
                             fail_with=ValueError('wrong type'))
+        self.assertIsInstance(logs.records[0].exc_info[1], ValueError)
         message = str(ctx.exception)
         self.assertIn('ValueError', message)
         self.assertIn('KeyError', message)
@@ -134,6 +155,19 @@ class InjectedFailureExpectationTests(ProcessScenario):
     process_class = WidgetProcess
     model = Widget
     state_field = 'status'
+
+    def test_a_job_records_both_expected_failures_without_logging_them(self):
+        widget = self.create_instance(status='draft')
+        with self.assertNoLogs('django-logic.transition', level='ERROR'):
+            self.background_transition(
+                widget, 'fulfil', fail_side_effect='bg_ok',
+                fail_with=ConnectionError('courier down'), expect_raises=ConnectionError)
+            self.retry_transition(
+                widget, fail_side_effect='bg_ok',
+                fail_with=lambda: ConnectionError('still down'), expect_raises=ConnectionError)
+        self.assert_error_count(widget, 2)
+        self.assert_error_recorded(widget, 'still down')
+        self.assert_state(widget, 'fulfilling')
 
     def test_missing_expectation_is_rejected_before_a_transition_runs(self):
         for method, action in ((self.transition, 'cancel'),
@@ -385,6 +419,16 @@ class DerivedProcessNameBackgroundTests(ProcessScenario):
     process_class = WidgetBgChainProcess
     model = Widget
     state_field = 'status'
+
+    def test_a_callback_can_handle_an_injected_failure_without_logging_it(self):
+        widget = self.create_instance(status='draft')
+        with self.assertNoLogs('django-logic.transition', level='ERROR'):
+            self.background_transition(
+                widget, 'bg_fulfil', fail_side_effect='se_bg_export_se',
+                fail_with=ValueError('export failed'), expect_raises=False)
+        self.assert_not_raised()
+        self.assert_error_recorded(widget, 'export failed')
+        self.assert_state(widget, 'chain_exporting')
 
     def test_message_lookups_use_the_derived_accessor(self):
         self.assertEqual(self._process_name, 'bg_chain')

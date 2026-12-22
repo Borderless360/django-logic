@@ -1,21 +1,9 @@
-"""Side-effect / callback execution tracking and failure injection.
-
-We do not mock. During a tracked transition we temporarily replace the
-callables on the transition's hook bundles (``side_effects``, ``callbacks``,
-``failure_callbacks``) with thin wrappers that:
-
-* record the hook's ``__name__`` *after* it runs successfully, and
-* (for ``side_effects`` only) optionally raise a chosen exception instead of
-  running a named hook — exercising the real failure path.
-
-Transition objects are class-level and shared, and both the synchronous
-``SideEffects.execute`` path and the background worker runner iterate
-``transition.side_effects.commands`` — so wrapping ``_commands`` instruments
-both execution modes. Everything is restored on exit.
-"""
+"""Record successful hooks and let tests make a chosen side effect fail."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+
+from django_logic.logger import transition_logger
 
 
 _HOOK_SLOTS = (
@@ -33,9 +21,6 @@ class ExecutionTracker:
         self.callbacks_ran: list[str] = []
         self.failure_callbacks_ran: list[str] = []
         self.failed_side_effect: str | None = None
-        # What the caller ASKED to fail — so the scenario can detect an
-        # injection that never fired (a silent no-op would turn
-        # a failure test into a happy-path run).
         self.requested_fail_side_effect: str | None = None
 
 
@@ -47,63 +32,55 @@ def _coerce_exception(fail_with, hook_name) -> BaseException:
     if isinstance(fail_with, BaseException):
         return fail_with
     if callable(fail_with):
-        # Covers an exception CLASS too — calling it constructs the instance.
         return fail_with()
     return Exception(f'injected failure in side-effect {hook_name!r}')
 
 
-def _make_wrapper(fn, tracker, sink_attr, fail_side_effect, fail_with):
+def _make_wrapper(fn, recorded, fail_side_effect, fail):
     name = _name(fn)
-    inject = fail_side_effect is not None and name == fail_side_effect
 
     def wrapper(instance, **kwargs):
-        if inject:
-            exc = _coerce_exception(fail_with, name)
-            tracker.failed_side_effect = name
-            raise exc  # real hook never runs → it did NOT "run"
+        if fail_side_effect is not None and name == fail_side_effect:
+            fail(name)
         result = fn(instance, **kwargs)
-        getattr(tracker, sink_attr).append(name)  # record only after success
+        recorded.append(name)
         return result
 
-    # Preserve __name__ so django-logic's own logging (command.__name__) works.
     wrapper.__name__ = name
     return wrapper
 
 
 @contextmanager
-def track(transitions, *, fail_side_effect=None, fail_with=None):
-    """Instrument the given transition objects for the duration of the block.
-
-    ``transitions`` is the list of class-level ``Transition`` objects to
-    instrument — the scenario passes every transition reachable from the
-    process class (a single drive can execute more than the named
-    action through callbacks, and
-    those hooks must be visible to the assertions too). Yields an
-    :class:`ExecutionTracker`. Injection only targets ``side_effects`` hooks.
-
-    The scenario reports an injection that never ran as a failed test.
-    """
+def track(transitions, *, fail_side_effect=None, fail_with=None, expect_raises=None):
+    """Track the action and any transitions its callbacks start. Restore shared hooks when the step ends."""
     tracker = ExecutionTracker()
     tracker.requested_fail_side_effect = fail_side_effect
 
-    saved: list[tuple] = []
-    try:
+    def fail(name):
+        error = _coerce_exception(fail_with, name)
+        tracker.failed_side_effect = name
+        if expect_raises is False or (expect_raises is not None and isinstance(error, expect_raises)):
+            # Another hook can raise a different exception with the same type and message.
+            def keep_log(record):
+                return not record.exc_info or record.exc_info[1] is not error
+
+            transition_logger.addFilter(keep_log)
+            restore.callback(transition_logger.removeFilter, keep_log)
+        raise error
+
+    wrapped = []
+    with ExitStack() as restore:
         for transition in transitions:
             for slot, sink_attr in _HOOK_SLOTS:
                 bundle = getattr(transition, slot)
                 # Two processes can list one declaration. A second wrapper would record each call twice.
-                if any(bundle is wrapped for wrapped, _ in saved):
+                if any(bundle is other for other in wrapped):
                     continue
-                original = bundle._commands
+                wrapped.append(bundle)
+                restore.callback(setattr, bundle, '_commands', bundle._commands)
                 inject_here = fail_side_effect if slot == 'side_effects' else None
-                wrappers = [
-                    _make_wrapper(fn, tracker, sink_attr, inject_here, fail_with)
-                    for fn in original
+                bundle._commands = [
+                    _make_wrapper(fn, getattr(tracker, sink_attr), inject_here, fail)
+                    for fn in bundle._commands
                 ]
-                saved.append((bundle, original))
-                bundle._commands = wrappers
         yield tracker
-    finally:
-        # Also after an error during the loop above: no declaration keeps a wrapper.
-        for bundle, original in saved:
-            bundle._commands = original

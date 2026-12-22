@@ -2,6 +2,7 @@
 from django.test import SimpleTestCase
 
 from django_logic import Process, Transition
+from django_logic.logger import transition_logger
 from django_logic.testing.runner import all_transitions
 from django_logic.testing.tracking import track
 
@@ -59,6 +60,20 @@ class SharedDeclarationTests(SimpleTestCase):
                 raise RuntimeError('the test step failed')
 
         self.assert_restored()
+
+    def test_only_the_injected_exception_is_quiet_and_only_during_the_step(self):
+        injected = RuntimeError('reservation failed')
+        other = RuntimeError('reservation failed')
+        with self.assertLogs(transition_logger, level='ERROR') as logs:
+            with self.assertRaises(RuntimeError):
+                with track([SHARED], fail_side_effect='reserve', fail_with=injected, expect_raises=RuntimeError):
+                    try:
+                        SHARED.side_effects.commands[0]('order')
+                    finally:
+                        transition_logger.error('injected', exc_info=injected)
+                        transition_logger.error('other', exc_info=other)
+            transition_logger.error('next step', exc_info=injected)
+        self.assertEqual([record.exc_info[1] for record in logs.records], [other, injected])
 
     def test_an_error_during_instrumentation_restores_the_earlier_declarations(self):
         broken = Transition('broken', sources=['draft'])

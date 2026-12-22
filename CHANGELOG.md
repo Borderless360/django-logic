@@ -13,6 +13,13 @@ It adds no setting or migration. No change to existing job declarations is requi
   After SIGTERM it finishes its running jobs and exits with code 0.
 - A build from a ZIP could omit all the guides when the archive reader replaced the symbolic link with a text file.
   The build now reads the guides directly from `docs/`. The installed location remains `django_logic/docs/`.
+- `ProcessScenario` tests used to print a traceback for each failure the test asked for.
+  The transition log now omits an injected exception when the test expects it. The job still records the failure.
+  Other exceptions still appear in the log, even when they have the same type and message.
+- A custom `setUp()` could fail with a missing `_timeline` when it used a scenario helper.
+  `ProcessScenario` now prepares each test before `setUp()` runs.
+- The upgrade guide now explains when to count unfinished jobs and how to update calls that used `include_locked`.
+  The release notes for 26.12.11, 26.12.15 and 26.12.17 now link to each release's own guide.
 - The README now defines `book_courier` and declares `fulfil` before the tests that use them.
   One `OrderProcess` keeps the approval checks and the background action together.
   The tests check the saved courier reference after success and its absence after a failure.
@@ -68,7 +75,7 @@ The [upgrade guide](https://github.com/Borderless360/django-logic/blob/master/do
 This release corrects the guides, the texts of the test helpers and the output of the worker. It adds no migration and no setting.
 Coding agents used release 26.12.15 on 16 December 2026 with no help from a person.
 Four adopted the library from PyPI, five upgraded projects from 0.13.0 and 2.3.1, and three judged the library from the web.
-Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the three changes for an application.
+Each entry gives what they met. The [upgrade guide](https://github.com/Borderless360/django-logic/blob/v26.12.17/docs/upgrading.md) gives the three changes for an application.
 
 ### Upgrade guide
 
@@ -79,7 +86,8 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
   A database from 0.4.0 to 0.17.2 needs one `migrate` with 3.2.0 first.
   The table replaces every baseline that an older guide or changelog entry names.
 - A direct upgrade from a release before 6.0.0 is safe only when no job is unfinished. The guide had no check for that.
-  Releases 0.5.0 to 5.3.1 save a date, a time, a `Decimal`, a UUID, a tuple or a set argument of a job as a dictionary with the key `__dl_type__`.
+  Releases 0.5.0 to 5.3.1 save some job arguments as dictionaries with the key `__dl_type__`.
+  These arguments include dates, times, `Decimal` values, UUIDs, tuples and sets.
   Release 6.1.2 refuses such a job. Since 26.12.11 the library has no code for the key, so the side effect gets the dictionary.
   Migration 0017 stops `migrate` when an unfinished job has an incomplete identity, and its message names release 4.3.2.
   The table now starts with one SQL check that counts the unfinished jobs. The count must be 0.
@@ -109,7 +117,7 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
   Five of nine agents met an empty worker log. Two agents that came from `celery worker -l info` lost the INFO lines of their application too.
   `dl_worker` now prints one start line on standard output, after its start checks pass.
   The line gives the queues, the number of attempts at a time and the name of the logger.
-  A worker that cannot print the line writes a warning and starts all the same.
+  A worker that cannot print the line logs a WARNING and starts.
   The README names the logger `django-logic` and links the `LOGGING` entry.
 
 ### README
@@ -141,7 +149,7 @@ Each entry gives what they met. The [upgrade guide](docs/upgrading.md) gives the
 ## [26.12.15] — 2026-12-15
 
 This release changes how tests behave. It adds no migration and no setting. A deployed application behaves as before.
-The [upgrade guide](docs/upgrading.md) gives the corrections for the tests of an application.
+The [upgrade guide](https://github.com/Borderless360/django-logic/blob/v26.12.15/docs/upgrading.md) gives the corrections for the tests of an application.
 
 ### Tests
 
@@ -151,7 +159,7 @@ The [upgrade guide](docs/upgrading.md) gives the corrections for the tests of an
   This test-only path no longer exists. The callbacks of a synchronous transition and the INFO lines of every transition wait for a commit in every test.
   Wrap the action in `captureOnCommitCallbacks(execute=True)`, or use a test with real commits.
   A test that expects a callback to leave a value as it was still passes, but it no longer checks the callback.
-  The [upgrade guide](docs/upgrading.md) gives both corrections.
+  The [upgrade guide](https://github.com/Borderless360/django-logic/blob/v26.12.15/docs/upgrading.md) gives both corrections.
   A background transition in inline execution still runs its job and the callbacks of the job in the caller.
 - `from_snapshot` accepted a name that the model does not have (#463).
   It kept the value on the Python object and saved the row with the default of the field.
@@ -166,7 +174,7 @@ The [upgrade guide](docs/upgrading.md) gives the corrections for the tests of an
 
 This release adds no migration and no setting. Workers and producers of 6.x can run together with it.
 Versions now use the calendar date of the release.
-The [upgrade guide](docs/upgrading.md) lists what a log filter or an alert must change.
+The [upgrade guide](https://github.com/Borderless360/django-logic/blob/v26.12.11/docs/upgrading.md) lists what a log filter or an alert must change.
 
 ### Log lines
 
@@ -307,7 +315,10 @@ The [upgrade guide](docs/upgrading.md) lists what a log filter or an alert must 
 ## [6.0.0] — 2026-11-27
 
 - Background jobs accept plain JSON arguments. Finish jobs containing legacy type tags before upgrading.
-- Use the job table for reporting. The worker and the job list use queue progress to report waiting jobs.
+- `get_available_actions()` and `get_available_transitions()` no longer accept `include_locked`.
+  Both methods check the supplied record without checking locks. Handle `TransitionTemporarilyUnavailable` when calling the action.
+- This release removes `transition_statistics` and the `--stats`, `--since` and `--json` options of `dl_transitions`.
+  Use `dl_transitions` to list waiting jobs. Query `TransitionMessage` for reports on the jobs the database still holds.
 - Looking up an undeclared action raises `AttributeError`. A declared action can still refuse a call.
 - A synchronous `Transition` commits required database changes and its target together.
   Its callbacks run after the outermost commit. Use `BackgroundTransition(atomic=False)` for
