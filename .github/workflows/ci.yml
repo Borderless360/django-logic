@@ -43,6 +43,15 @@ jobs:
           pip install "Django~=${{ matrix.django }}.0"
           pip install coverage
 
+      - name: Check the guides installed from a source ZIP
+        if: matrix.python-version == '3.13' && matrix.django == '5.2'
+        run: |
+          git archive --format=zip HEAD > "$RUNNER_TEMP/source.zip"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/installed" "$RUNNER_TEMP/source.zip"
+          guides="$RUNNER_TEMP/installed/django_logic/docs"
+          diff -r --exclude=history docs "$guides"
+          test ! -e "$guides/history"
+
       - name: Run tests with coverage
         run: |
           coverage run --source=django_logic/ ./tests/manage.py test

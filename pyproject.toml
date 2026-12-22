@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "django-logic"
-version = "26.12.18"
+version = "26.12.22"
 description = "A business logic layer for Django: each operation is a named transition. A background transition saves its job in the same database transaction as the state change, and a built-in worker runs it. No broker."
 readme = "README.md"
 license = "MIT"
@@ -49,12 +49,13 @@ dev = [
 Documentation = "https://github.com/Borderless360/django-logic/blob/master/README.md"
 Repository = "https://github.com/Borderless360/django-logic"
 
-[tool.setuptools.packages.find]
-include = ["django_logic*"]
+[tool.setuptools.package-dir]
+django_logic = "django_logic"
+"django_logic.docs" = "docs"
 
-# django_logic/docs is a symlink to docs/. The installed package holds the guides of its own version.
 [tool.setuptools.package-data]
-django_logic = ["docs/*.md", "docs/recipes/*.md"]
+"django_logic.docs" = ["*.md"]
+"django_logic.docs.recipes" = ["*.md"]
 
 [tool.coverage.run]
 source = ["django_logic"]

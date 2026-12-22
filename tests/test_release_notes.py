@@ -1,11 +1,19 @@
 """Publication requires the requested version's finished release notes."""
 from datetime import date
+from pathlib import Path
+import re
 from unittest import TestCase
 
 from scripts.release_notes import next_version, release_notes
 
 
 class ReleaseNotesTests(TestCase):
+    def test_calendar_release_notes_use_full_links_to_the_guides(self):
+        changelog = (Path(__file__).resolve().parents[1] / 'CHANGELOG.md').read_text()
+        for version in re.findall(r'^## \[(\d{2}\.[\d.]+)\]', changelog, re.MULTILINE):
+            with self.subTest(version=version):
+                self.assertNotRegex(release_notes(changelog, version), r'\]\((?:\./)?docs/')
+
     def test_extracts_only_the_requested_version_and_keeps_subheadings(self):
         text = '# Changelog\n\n## [5.1.0] — 2026-11-16\n\n### Fixed\n\n- A failure.\n\n## [5.0.0] — 2026-11-13\nOld notes.\n'
         self.assertEqual(release_notes(text, '5.1.0'), '### Fixed\n\n- A failure.\n')

@@ -84,11 +84,8 @@ crashed worker's row is claimed again. Those are library guarantees; inline exec
 ---
 ## The scenario catalog
 
-Every scenario below uses `django_logic.testing.ProcessScenario` — a
-`TransactionTestCase` subclass where tests read like the business story.
-A subclass that defines `setUp()` calls `super().setUp()` first.
-Without that call, the first helper fails with `AttributeError: ... has no attribute '_timeline'`.
-The running example:
+Every example uses `django_logic.testing.ProcessScenario`, a subclass of `TransactionTestCase`.
+Each test has its own history. You can use `create_instance()` and the other helpers in your own `setUp()`.
 
 ```python
 # processes.py
@@ -158,10 +155,11 @@ def test_validation_failure_voids_the_order(self):
     # self.assert_failure_callbacks_ran(['notify_ops'])
 ```
 
-`expect_raises` is what makes this a journey test rather than a mirror:
-omitting it with an injected failure raises `ValueError` before the action runs. The full contract:
-`side_effects` re-raise to the caller; `callbacks`
-are swallowed (best-effort).
+A test that injects a failure must pass `expect_raises`. Otherwise the helper raises `ValueError` before the action runs.
+A side effect passes its exception to the caller. An exception in a callback does not reach the caller.
+
+`ProcessScenario` keeps the injected exception out of the transition log when the test expects it.
+A background job still records the failure. Other exceptions still appear in the log, even if their type and message match.
 
 ### 3. Background failure → in-progress + recorded error
 
