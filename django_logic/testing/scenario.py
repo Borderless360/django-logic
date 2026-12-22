@@ -48,14 +48,11 @@ class ProcessScenario(ScenarioAssertions, TransactionTestCase):
     process_class = None        # type[Process]
     model = None                # type[Model]
     state_field = 'status'
-    def setUp(self):
-        super().setUp()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self._timeline: list[dict] = []
         self._last_tracker = None
-        # The exception (if any) the last drive propagated to the caller of
-        # the entrypoint — None when nothing escaped. Exposed via
-        # assert_raised / assert_not_raised so a failure test can pin the
-        # re-raise/swallow contract at the caller boundary.
         self._last_raised: BaseException | None = None
 
     # --- internals -------------------------------------------------------
@@ -157,12 +154,9 @@ class ProcessScenario(ScenarioAssertions, TransactionTestCase):
                        f'names {transition_message.transition_name!r}, which does not exist on '
                        f'{self.process_class.__name__}.', instance=instance)
         before = self._state(instance)
-        # Track the WHOLE process tree, not just the retried action — the
-        # retry can run follow-up transitions from callbacks
-        # whose hooks the assertions must see.
         with track(all_transitions(self.process_class),
                    fail_side_effect=fail_side_effect,
-                   fail_with=fail_with) as tracker:
+                   fail_with=fail_with, expect_raises=expect_raises) as tracker:
             raised = self._call(lambda: rerun_message(transition_message.pk))
         self._finish('retry_transition', instance, tracker, raised, before,
                      expect_raises=expect_raises)
@@ -198,12 +192,9 @@ class ProcessScenario(ScenarioAssertions, TransactionTestCase):
                 f'later as a wrong-state or already-in-flight error.',
                 instance=instance)
         before = self._state(instance)
-        # Track the WHOLE process tree, not just the named action — one drive
-        # can also execute transitions through callbacks. The assertions
-        # must include their hooks.
         with track(all_transitions(self.process_class),
                    fail_side_effect=fail_side_effect,
-                   fail_with=fail_with) as tracker:
+                   fail_with=fail_with, expect_raises=expect_raises) as tracker:
             if background:
                 raised = self._call(
                     lambda: run_background_sync(instance, self._process_name, action, kwargs))

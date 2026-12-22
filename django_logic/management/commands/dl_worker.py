@@ -8,6 +8,7 @@ report, cleanup), so pull mode needs no beat schedule. On SIGTERM the
 worker takes no new job, waits for its running jobs and exits. See
 docs/workers.md.
 """
+import os
 import signal
 import sys
 
@@ -63,15 +64,19 @@ class Command(BaseCommand):
         concurrency = options['concurrency']
         if concurrency < 1:
             raise CommandError('--concurrency must be 1 or more.')
+        start_line = (
+            f"dl_worker starts: queues={','.join(queues)}, attempts at a time={concurrency}. "
+            f"It writes its other lines to the logger {logger.name!r}. "
+            "If its INFO lines do not appear, add a LOGGING entry for that logger."
+        )
         try:
-            self.stdout.write(
-                f"dl_worker starts: queues={','.join(queues)}, attempts at a time={concurrency}. "
-                f"It writes its other lines to the logger {logger.name!r}. "
-                "If its INFO lines do not appear, add a LOGGING entry for that logger."
-            )
-            # A redirected standard output keeps the line in a buffer. Flush it, so that an operator
-            # reads it while the worker runs.
-            self.stdout.flush()
+            if options.get('stdout') is None:
+                # A failed write must leave no line for Python to print again when the worker stops.
+                os.write(self.stdout.fileno(), (start_line + '\n').encode())
+            else:
+                # A caller of call_command can supply a text stream with no file descriptor.
+                self.stdout.write(start_line)
+                self.stdout.flush()
         except Exception as error:
             # Standard output can be closed, full, or a pipe that no process reads. The worker starts all the same.
             logger.warning(

@@ -1,5 +1,8 @@
 """Worker startup checks its operating system and PostgreSQL driver."""
+from contextlib import redirect_stdout
 from io import StringIO
+import os
+from tempfile import TemporaryFile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -78,6 +81,26 @@ class WorkerRequirementTests(SimpleTestCase):
                 run_worker.assert_called_once()
                 self.assertEqual(len(logs.output), 1)
                 self.assertIn('could not print its start line on standard output (BrokenPipeError', logs.output[0])
+
+    def test_a_failed_start_line_does_not_print_again_when_output_recovers(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, 'w') as output, TemporaryFile() as restored, redirect_stdout(output), \
+                patch.object(dl_worker, 'sys', SimpleNamespace(platform='linux')), \
+                patch.object(dl_worker.conf, 'background_execution', return_value=dl_worker.conf.EXECUTION_PULL), \
+                patch.object(dl_worker, 'validate_worker_database'), \
+                patch.object(dl_worker.signal, 'signal'), \
+                patch.object(dl_worker, 'run_worker') as run_worker, \
+                self.assertLogs('django-logic', level='WARNING') as logs:
+            try:
+                call_command('dl_worker', queues='critical')
+            finally:
+                os.dup2(restored.fileno(), writer)
+            # Python flushes standard output again when the worker stops.
+            output.flush()
+            run_worker.assert_called_once()
+            self.assertEqual(len(logs.output), 1)
+            self.assertEqual(restored.tell(), 0)
 
     def test_linux_command_checks_database_and_starts_worker(self):
         output = _CountsFlushes()
