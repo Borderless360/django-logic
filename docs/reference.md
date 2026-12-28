@@ -49,7 +49,7 @@ Background jobs accept those business options and add the following:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `in_progress_state` | `None` | State saved with the accepted job; requires a target. |
+| `in_progress_state` | `None` | The job saves this state. The action also accepts [new requests from this state](background-jobs.md#choose-the-state-after-a-failure). Requires a target. |
 | `queue` | `DEFAULT_QUEUE` | Name of the worker queue. |
 | `timeout` | `None` | Positive integer seconds before the worker stops the job process. |
 | `atomic` | `True` | Roll back the failed attempt's database writes; use `False` for independently committed provider receipts. |
