@@ -23,6 +23,19 @@ When no worker retries the unfinished job any longer, the refusal is plain `Tran
 Check that a worker serves the queue of that job.
 Applications that combine refresh requests must save their own requested version or dirty flag.
 
+### Choose the state after a failure
+
+Django Logic also allows a new request from the action's `in_progress_state`.
+An unfinished job blocks another request on the same process.
+After a job ends, the in-progress state alone cannot tell you which action started it.
+
+Suppose both opening and paying an invoice set its status to `processing`.
+If opening fails and leaves that status, payment can pass the state check.
+Use distinct states when the actions have different prerequisites.
+Use `failed_state` when every failure has the same outcome.
+Use `record_failure` when the correct outcome depends on the original state.
+If the outcome is unknown, refuse further actions until someone checks the record.
+
 ## Preparing a submission
 
 Put checks in the process or transition's conditions and permissions. Submission evaluates them on a fresh copy of the locked record. Pass any trusted inputs the worker needs as JSON arguments.
@@ -250,7 +263,6 @@ The business record keeps its current state, including a declared in-progress st
 Maintenance handles jobs that have already used their error allowance. A context setup error there completes the job immediately, without another retry allowance.
 The job retains its earlier attempt error alongside the context error.
 Inspect both errors, correct the adapter and reconcile any uncertain provider result before requesting the action again.
-A declared `in_progress_state` is also an allowed source for that action.
 Context cleanup cannot suppress a business error or cause committed work to run again.
 Cleanup errors are logged separately, including during inline execution; they do not consume another job retry.
 

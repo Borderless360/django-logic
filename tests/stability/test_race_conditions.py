@@ -1,24 +1,11 @@
-"""
-Category 2: Race Condition Tests
-
-Proves that concurrent requests for the same instance are handled safely:
-exactly one wins, the other is rejected. No duplicate state changes,
-no duplicate side-effect execution.
-
-The core mechanism is:
-  - DB UniqueConstraint on TransitionMessage: prevents duplicate work records
-  - select_for_update(nowait=True): prevents two workers from running
-    the same message concurrently
-
-Reference: docs/research/race-condition-issue
-"""
+"""Concurrent requests must change an order and run its side effects only once."""
 import threading
 from unittest.mock import patch
 
-from django.db import connections
+from django.db import OperationalError
 from django.test import tag
 
-from django_logic.exceptions import TransitionNotAllowed
+from django_logic.exceptions import RefusalReason, TransitionTemporarilyUnavailable
 from django_logic.state import State
 
 from tests.stability.base import (
@@ -31,88 +18,52 @@ from tests.stability.models import (
 
 @tag('stability')
 class TestConcurrentTransitionRequests(StabilityTestCase):
-    """
-    2.1 -- N concurrent requests for the same transition on one instance.
-
-    The synchronous lock guarantees *mutual exclusion*: while one thread
-    holds the state lock and runs the transition's side-effects, every
-    other request for the same instance is rejected ("State is locked").
-
-    An earlier version of this test let a fast winner acquire-run-release
-    the lock before the other threads even attempted it, so two threads
-    could win *sequentially* (each off a stale read) and the "exactly one
-    wins" assertion was flaky — the sync lock provides mutual exclusion,
-    not exactly-once. We now pin the winner inside its critical section
-    until every other thread has attempted and been rejected, so the
-    contention window provably covers all N threads. The lock must then
-    admit exactly one winner, reject the rest, and run the side-effects
-    exactly once.
-    """
-
-    def _assert_one_winner_under_forced_contention(self, n_threads):
+    def assert_one_request_succeeds(self, count):
         order = Order.objects.create(status='approved')
-        start = threading.Barrier(n_threads, timeout=10)
+        ready = threading.Barrier(count, timeout=10)
+        finished = threading.Barrier(count, timeout=10)
 
-        coordinator = threading.Lock()
-        rejected = {'count': 0}
-        all_others_rejected = threading.Event()
-
-        def hold_until_others_rejected(instance, **kwargs):
-            # Runs only in the winning thread, while it holds the lock.
-            # Block until the other N-1 threads have each attempted and
-            # been rejected, guaranteeing genuine contention rather than a
-            # fast unlock-before-the-others-try. Times out defensively so
-            # a stuck thread can never hang the suite.
-            all_others_rejected.wait(timeout=10)
+        def hold_order(instance, **kwargs):
+            # Keep the row locked until every other request gets its answer.
+            finished.wait()
 
         def attempt():
+            fresh = Order.objects.get(pk=order.pk)
+            process = OrderProcess(field_name='status', instance=fresh)
+            ready.wait()
             try:
-                start.wait()
-                fresh = Order.objects.get(pk=order.pk)
-                process = OrderProcess(field_name='status', instance=fresh)
                 process.fulfill()
-                return 'success'
-            except TransitionNotAllowed:
-                with coordinator:
-                    rejected['count'] += 1
-                    if rejected['count'] >= n_threads - 1:
-                        all_others_rejected.set()
-                return 'rejected'
-            finally:
-                connections.close_all()
+            except TransitionTemporarilyUnavailable as error:
+                finished.wait()
+                return error.reason
+            return 'fulfilled'
 
-        # Pin a blocking side-effect at the front of `fulfill` so the lock
-        # holder stays inside the critical section throughout the race.
-        fulfill = next(
-            t for t in OrderProcess.transitions if t.action_name == 'fulfill'
-        )
-        pinned = [hold_until_others_rejected, *fulfill.side_effects.commands]
-        with patch.object(fulfill.side_effects, '_commands', pinned):
-            outcomes = run_concurrent(attempt, n_threads=n_threads)
+        fulfill = next(action for action in OrderProcess.transitions if action.action_name == 'fulfill')
+        commands = [hold_order, *fulfill.side_effects.commands]
+        with patch.object(fulfill.side_effects, '_commands', commands):
+            outcomes = run_concurrent(attempt, n_threads=count)
 
-        results = [r for r, err in outcomes if err is None]
-        errors = [(r, err) for r, err in outcomes if err is not None]
-        self.assertEqual(errors, [], f"No thread should error: {outcomes}")
-        self.assertEqual(
-            results.count('success'), 1,
-            f"Exactly one thread must win under contention: {outcomes}")
-        self.assertEqual(
-            results.count('rejected'), n_threads - 1,
-            f"The other {n_threads - 1} must be rejected: {outcomes}")
-
+        for _, error in outcomes:
+            if isinstance(error, OperationalError):
+                cause = error.__cause__
+                code = getattr(cause, 'sqlstate', None) or getattr(cause, 'pgcode', None)
+                error.add_note(f'PostgreSQL SQLSTATE {code}')
+                raise error
+        self.assertEqual([error for _, error in outcomes if error], [])
+        self.assertCountEqual([result for result, _ in outcomes], ['fulfilled'] + [RefusalReason.LOCKED] * (count - 1))
         order.refresh_from_db()
         self.assertEqual(order.status, 'fulfilled')
-        # Side-effects ran exactly once — the lock prevented any duplicate.
         self.assertEqual(order.side_effect_log, 'se1,se2,se3,')
 
     @requires_postgres
     def test_two_threads_same_transition_at_most_one_wins(self):
-        self._assert_one_winner_under_forced_contention(2)
+        self.assert_one_request_succeeds(2)
 
     @requires_postgres
+    @patch('django_logic.state.ROW_LOCK_WAIT_SECONDS', 0)
     def test_ten_threads_same_transition_at_most_one_wins(self):
-        """Stress test: 10 concurrent requests, exactly one wins."""
-        self._assert_one_winner_under_forced_contention(10)
+        # Test simultaneous refusals here. The two-request test uses the normal wait.
+        self.assert_one_request_succeeds(10)
 
 
 @tag('stability')
